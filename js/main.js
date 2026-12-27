@@ -9,7 +9,8 @@ import { profileView } from './profil.js';
 
 const TABS = [['accueil', 'Accueil', 'home', homeView], ['sport', 'Sport', 'sport', sportView], ['repas', 'Repas', 'repas', mealsView], ['poids', 'Poids', 'poids', weightView], ['profil', 'Profil', 'profil', profileView]];
 const view = document.querySelector('#vue'), nav = document.querySelector('#onglets');
-let tab = 'accueil', day = Day.today;
+const kept = sessionStorage.getItem('onglet');
+let tab = TABS.some(t => t[0] === kept) ? kept : 'accueil', day = Day.today;
 
 function draw() {
   if (!store.prefs.bienvenue) { nav.hidden = true; view.replaceChildren(welcomeView(() => { navigator.storage?.persist?.(); scrollTo(0, 0); draw(); })); return; }
@@ -30,5 +31,21 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('storage', e => { if (e.key === 'qg-sport' && !document.querySelector('dialog[open]')) { store.load(); draw(); } });
 draw();
 
+/** Mises à jour : cherchées à chaque retour dans le site, appliquées dès que rien n'est en cours. */
+function surveiller() {
+  const sw = navigator.serviceWorker, before = !!sw.controller;
+  let ready = false, last = Date.now();
+  const apply = () => {
+    if (!ready || document.querySelector('dialog[open]') || document.activeElement?.matches('input,select,textarea')) return;
+    ready = false; sessionStorage.setItem('onglet', tab); location.reload();
+  };
+  sw.addEventListener('controllerchange', () => { if (before) { ready = true; apply(); setInterval(apply, 3000); } });
+  sw.register('sw.js', { updateViaCache: 'none' }).then(reg => document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    apply();
+    if (Date.now() - last > 60000) { last = Date.now(); reg.update().catch(() => {}); }
+  })).catch(() => {});
+}
+sessionStorage.removeItem('onglet');
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-if ('serviceWorker' in navigator && (!local || location.search.includes('sw=1'))) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && (!local || location.search.includes('sw=1'))) surveiller();

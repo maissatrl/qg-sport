@@ -1,4 +1,4 @@
-import { Day, pos, plain, plural, activite, target } from './core.js';
+import { VERSION, Day, pos, plain, plural, activite, target } from './core.js';
 import { store, clean } from './store.js';
 import { openQuestions, butTitre, details } from './questions.js';
 import { h, icon, btn, group, stepper, row, action, field, textRow, numRow, ask, toast } from './ui.js';
@@ -42,5 +42,12 @@ export function profileView(redraw) {
     group('Réglages (option)', [number('Poids objectif', 'goal', 'kg'), number('Calories par jour', 'manualKcal', 'kcal', true)], 'Laisse les calories vides pour utiliser l’estimation.'), box,
     group('Mes données', [action('Sauvegarder dans un fichier', backup, { ic: 'share' }), action('Reprendre une sauvegarde', () => pick.click(), { ic: 'down' }), pick],
       `Tout reste sur cet appareil, sans compte. Si tu effaces le site ou l’icône, tes données partent avec : pense à sauvegarder de temps en temps.${last ? ` Dernière sauvegarde le ${Day.text(last)}.` : ''}`),
+    group('Le site', [row('Version', VERSION), action('Chercher une mise à jour', async () => {
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        if (!reg) return toast('Mise à jour impossible ici.');
+        await reg.update(); toast(reg.installing || reg.waiting ? 'Nouvelle version trouvée. Elle arrive.' : 'Tu as la dernière version.');
+      } catch { toast('Pas de réseau. Réessaie plus tard.'); }
+    }, { ic: 'down' })]),
     group('Sources des aliments', [['https://doi.org/10.5281/zenodo.17550133', 'Table Ciqual 2025, Anses (CC BY 4.0)'], ['https://openfoodfacts.org', 'Open Food Facts (ODbL)']].map(([href, t]) => h('a', { class: 'rang accent', href, target: '_blank', rel: 'noopener noreferrer', style: { 'text-decoration': 'none' } }, t))));
 }

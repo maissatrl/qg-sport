@@ -105,20 +105,20 @@ const colorRow = (draft, redraw) => h('div', { class: 'rang' }, h('span', { clas
 const placeRow = (draft, redraw) => h('div', { class: 'rang' }, h('div', { style: { flex: 1 } }, seg('Type de séance', PLACES, draft.place || store.prefs.lieu, v => { if (autreLieu(draft, v)) toast(v === 'salle' ? 'J’ai mis la version en salle.' : 'J’ai mis la version maison.'); draft.place = v; store.pref('lieu', v); redraw(); })));
 
 // ——— Séances prêtes et corps ———
-const conseils = place => { const p = store.data.profile; return programme(p.but, p.niveau || p.seances || 3, p.lieux === 'deux' ? 'deux' : place).filter(s => s.place === place); };
+const conseils = vue => { const p = store.data.profile; return programme(p.but, p.niveau || p.seances || 3, p.lieux === 'deux' ? 'deux' : vue).filter(s => vue === 'deux' || s.place === vue); };
 export function openLibrary(choose) {
   let muscle = null;
   sheet(api => {
-    const place = store.prefs.lieu, take = b => { api.close(); choose(b); };
+    const vue = store.prefs.vue || (store.data.profile.lieux === 'deux' ? 'deux' : store.prefs.lieu), place = vue === 'deux' ? store.prefs.lieu : vue, ici = s => vue === 'deux' || s.place === vue, take = b => { api.close(); choose(b); };
     const one = (s, text) => h('button', { type: 'button', class: 'seance', style: { '--c': `var(--${s.color})` }, onclick: () => take({ name: s.name, duration: s.duration, color: s.color, exercises: text, place: s.place || place }) },
-      h('span', null, h('span', { class: 'tete' }, h('b', null, s.name), h('span', { class: 'dim' }, `${s.duration} min`)), h('small', null, names(text) || 'Sans exercice')));
-    const mine = store.data.bubbles.filter(b => (!b.place || b.place === place) && (!muscle || parseLines(b.exercises).some(l => store.exercise(l.name)?.muscle === muscle)));
+      h('span', null, h('span', { class: 'tete' }, h('b', null, s.name), h('span', { class: 'dim' }, `${s.duration} min`)), h('small', null, vue === 'deux' && s.place && h('b', { class: 'accent' }, s.place === 'salle' ? 'Salle. ' : 'Maison. '), names(text) || 'Sans exercice')));
+    const mine = store.data.bubbles.filter(b => (!b.place || ici(b)) && (!muscle || parseLines(b.exercises).some(l => store.exercise(l.name)?.muscle === muscle)));
     return {
       title: 'Choisir une séance',
-      body: [h('div', { class: 'pile', style: { 'margin-bottom': '20px' } }, seg('Lieu', PLACES, place, v => { store.pref('lieu', v); api.redraw(); }), muscleChips(muscle, v => { muscle = v; api.redraw(); })),
-        !muscle && store.data.profile.but && conseils(place).length > 0 && group('Conseillées pour toi', conseils(place).filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).map(s => one(s, s.exercises))),
+      body: [h('div', { class: 'pile', style: { 'margin-bottom': '20px' } }, seg('Lieu', [['maison', 'Maison'], ['salle', 'Salle'], ['deux', 'Les deux']], vue, v => { store.pref('vue', v); if (v !== 'deux') store.pref('lieu', v); api.redraw(); }), muscleChips(muscle, v => { muscle = v; api.redraw(); })),
+        !muscle && store.data.profile.but && conseils(vue).length > 0 && group('Conseillées pour toi', conseils(vue).filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).map(s => one(s, s.exercises))),
         mine.length > 0 && group('Mes séances', mine.map(b => one(b, b.exercises))),
-        group('Toutes prêtes', DATA.sessions.filter(s => s.place === place && (!muscle || s.muscles.includes(muscle))).map(s => one(s, sessionText(s))), 'Tu pourras tout modifier. Commence léger, et arrête un exercice s’il fait mal.')],
+        group('Toutes prêtes', DATA.sessions.filter((s, i, all) => ici(s) && (vue !== 'deux' || all.findIndex(x => x.name === s.name) === i) && (!muscle || s.muscles.includes(muscle))).map(s => one(s, sessionText(s))), 'Tu pourras tout modifier. Commence léger, et arrête un exercice s’il fait mal.')],
     };
   });
 }

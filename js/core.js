@@ -2,6 +2,8 @@
 import DATA from './data.js';
 import ajouter from './doux.js';
 ajouter(DATA);
+/** Même numéro que dans sw.js, affiché dans Profil. */
+export const VERSION = '5';
 export { DATA };
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>

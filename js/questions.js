@@ -110,7 +110,7 @@ export function openQuestions(done = () => {}) {
     for (const [k, v] of [['age', age], ['height', pos(d.height)], ['weight', pos(d.weight)]]) if (v) p[k] = v; else delete p[k];
     if (d.but === 'perdre' && pos(d.goal)) p.goal = pos(d.goal); else if (d.but !== 'forme' || !pos(d.goal)) delete p.goal;
     store.data.sans = d.sans;
-    if (d.lieux !== 'deux') store.pref('lieu', d.lieux); store.pref('repos', { muscle: 90, recomp: 90, masse: 120 }[d.but] || 60); store.save();
+    store.pref('vue', d.lieux); if (d.lieux !== 'deux') store.pref('lieu', d.lieux); store.pref('repos', { muscle: 90, recomp: 90, masse: 120 }[d.but] || 60); store.save();
   };
   sheet(api => {
     const go = n => { step = n; if (n === 4) save(); api.redraw(); api.box.querySelector('.corps').scrollTop = 0; };
