@@ -36,7 +36,7 @@ export function openIdeas(day = Day.today) {
   const m = mealNow();
   let moment = m === 0 ? 'matin' : m === 3 && new Date().getHours() < 18 && new Date().getHours() >= 15 ? 'gouter' : 'repas', page = 0;
   sheet(api => {
-    const but = store.data.profile.but, sans = store.data.sans || [], t = target(store.data.profile), reste = t ? t.kcal - Math.round(store.eaten(day).kcal) : null;
+    const but = store.data.profile.but, sans = store.data.sans || [], t = target(store.profil), reste = t ? t.kcal - Math.round(store.eaten(day).kcal) : null;
     const list = idees({ moment, but: t?.note ? 'forme' : but, sans, cible: t?.kcal ?? null, reste, jour: day }), pages = Math.max(1, Math.ceil(list.length / 3)), shown = list.slice(page * 3, page * 3 + 3);
     return {
       title: 'Des idées de plats',

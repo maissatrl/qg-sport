@@ -1,6 +1,6 @@
 // Données de la personne, gardées sur l'appareil au même format que l'app iPhone.
 import { PLATS, INGREDIENTS, SANS } from './plats.js';
-import { Day, uid, busyOn, library, builtIn, parseLines, detail, norm } from './core.js';
+import { Day, uid, activite, busyOn, library, builtIn, parseLines, detail, norm } from './core.js';
 const KEY = 'qg-sport', PREFS = 'qg-sport-reglages';
 const empty = () => ({ entries: [], foods: [], favorites: [], water: {}, workouts: [], bubbles: [], logs: [], weighIns: [], commitments: [], exercises: [], profile: { sex: 'female', activity: 1.45 } });
 const LISTS = ['entries', 'foods', 'favorites', 'workouts', 'bubbles', 'logs', 'weighIns', 'commitments', 'exercises'];
@@ -13,7 +13,7 @@ const RULES = {
   entries: x => s(x.id) && day(x.day) && [0, 1, 2, 3].includes(x.meal) && portion(x.portion),
   foods: x => s(x.id) && s(x.name) && n(x.kcal) && n(x.protein),
   favorites: x => s(x.id) && s(x.name) && Array.isArray(x.items) && x.items.every(portion),
-  workouts: x => s(x.id) && s(x.name) && day(x.day) && n(x.start, 0, 1439) && n(x.duration, 1, 1440) && Array.isArray(x.done) && x.done.every(day) && COLORS.includes(x.color) && s(x.exercises),
+  workouts: x => s(x.id) && s(x.name) && day(x.day) && n(x.start, 0, 1439) && n(x.duration, 1, 1440) && Array.isArray(x.done) && x.done.every(day) && COLORS.includes(x.color) && s(x.exercises) && (x.fin == null || day(x.fin)),
   bubbles: x => s(x.id) && s(x.name) && n(x.duration, 1, 1440) && COLORS.includes(x.color) && s(x.exercises),
   logs: x => s(x.workout) && day(x.day) && s(x.name) && s(x.exercises),
   weighIns: x => day(x.day) && n(x.kg, 0.1),
@@ -36,7 +36,10 @@ export function clean(raw) {
   // Plats et courses : propres au site, absents des données de l'app iPhone.
   const but = p.but ?? raw.plats?.but, sans = raw.sans ?? raw.plats?.sans;
   if (['perdre', 'recomp', 'muscle', 'masse', 'forme'].includes(but)) d.profile.but = but;
-  if (Number.isInteger(p.seances) && n(p.seances, 1, 5)) d.profile.seances = p.seances;
+  // seances : rythme visé ; actuel : rythme de départ ; niveau : rythme du programme en cours, depuis le jour « palier ».
+  for (const [k, low] of [['seances', 1], ['actuel', 0], ['niveau', 1]]) if (Number.isInteger(p[k]) && n(p[k], low, 7)) d.profile[k] = p[k];
+  if (day(p.palier)) d.profile.palier = p.palier;
+  if (['maison', 'salle', 'deux'].includes(p.lieux)) d.profile.lieux = p.lieux;
   if (Array.isArray(sans)) d.sans = SANS.map(x => x[0]).filter(k => sans.includes(k));
   const c = raw.courses;
   if (c && typeof c === 'object') d.courses = {
@@ -69,6 +72,12 @@ export const store = {
   pref(k, v) { this.prefs[k] = v; try { localStorage.setItem(PREFS, JSON.stringify(this.prefs)); } catch { /* sans gravité */ } },
   onChange(f) { listeners.add(f); },
   replace(raw) { this.data = clean(raw); this.save(); },
+  /** Séances cochées ces 14 derniers jours. */
+  get faites() { let t = 0; for (let i = 0; i < 14; i++) { const d = Day.shift(Day.today, -i); t += this.workouts(d).filter(w => w.done.includes(d)).length; } return t; },
+  /** Séances par semaine en ce moment : ce qui est noté, sans descendre sous ce que la personne a déclaré. */
+  get rythme() { return Math.min(7, Math.max(this.data.profile.actuel ?? 0, Math.floor(this.faites / 2))); },
+  /** Profil pour les calculs : l'activité suit le rythme réel, pas celui qu'on vise. */
+  get profil() { const p = this.data.profile; return p.actuel == null ? p : { ...p, activity: activite(this.rythme) }; },
   get sex() { return this.prefs.corps || this.data.profile.sex; },
 
   put(list, item) { const i = this.data[list].findIndex(x => x.id === item.id); if (i < 0) this.data[list].push(item); else this.data[list][i] = item; this.save(); },
@@ -82,9 +91,9 @@ export const store = {
   get foods() { return [...this.data.foods, ...builtIn].sort((a, b) => a.name.localeCompare(b.name, 'fr')); },
 
   // Sport
-  workouts(d) { return this.data.workouts.filter(w => (w.weekly ? d >= w.day && Day.weekday(d) === Day.weekday(w.day) : d === w.day)).sort((a, b) => a.start - b.start); },
+  workouts(d) { return this.data.workouts.filter(w => (w.weekly ? d >= w.day && !(w.fin && d >= w.fin) && Day.weekday(d) === Day.weekday(w.day) : d === w.day)).sort((a, b) => a.start - b.start); },
   busy(d) { return busyOn(this.data.commitments, d); },
-  occupied(d, except) { return [...this.busy(d).map(b => [b.start, b.end]), ...this.workouts(d).filter(w => w.id !== except).map(w => [w.start, w.start + w.duration])]; },
+  occupied(d, except) { return [...this.busy(d).map(b => [b.start, b.end]), ...this.workouts(d).filter(w => (except instanceof Set ? !except.has(w.id) : w.id !== except)).map(w => [w.start, w.start + w.duration])]; },
   setLog(log, workout, d) { this.data.logs = this.data.logs.filter(l => !(l.workout === workout && l.day === d)); if (log) this.data.logs.push(log); },
   lastLog(name, before) { return this.data.logs.filter(l => l.name === name && l.day < before).sort((a, b) => (a.day < b.day ? 1 : -1))[0]; },
   exercise(name) { return [...this.data.exercises, ...library].find(e => e.name === name); },
@@ -117,6 +126,7 @@ export const store = {
     w.start = Math.min(w.start, 1425);
     w.duration = Math.min(w.duration, 1440 - w.start);
     w.day = w.weekly && original?.weekly && to === from ? original.day : to;
+    if (w.fin && w.day >= w.fin) delete w.fin;
     w.done = w.done.filter(d => d !== from && d !== to);
     if (isDone) w.done.push(to);
     const i = this.data.workouts.findIndex(x => x.id === w.id);

@@ -119,7 +119,7 @@ function scan(add) {
 let shown = Day.today, seenToday = Day.today;
 export function mealsView(redraw) {
   if (seenToday !== Day.today) { if (shown === seenToday) shown = Day.today; seenToday = Day.today; }
-  const day = shown, today = Day.today, t = target(store.data.profile), sum = store.eaten(day), eaten = Math.round(sum.kcal), left = (t?.kcal ?? 0) - eaten, part = t?.kcal > 0 ? Math.max(0, left) / t.kcal : 0, L = 2 * Math.PI * 82;
+  const day = shown, today = Day.today, t = target(store.profil), sum = store.eaten(day), eaten = Math.round(sum.kcal), left = (t?.kcal ?? 0) - eaten, part = t?.kcal > 0 ? Math.max(0, left) / t.kcal : 0, L = 2 * Math.PI * 82;
   const go = n => { shown = Day.shift(shown, n); redraw(); }, glasses = store.data.water[day] || 0, s = store.summary(day);
   const water = v => { store.data.water[day] = Math.min(30, Math.max(0, v)); store.save(); };
   const card = (title, meal) => {

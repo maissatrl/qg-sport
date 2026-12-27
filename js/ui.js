@@ -1,5 +1,6 @@
 // Petites briques d'affichage.
 import { clock, unclock, num } from './core.js';
+let hide, el; // message de confirmation, voir toast()
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -64,7 +65,7 @@ export function sheet(build, { cls = '', onCancel, onClose } = {}) {
       const v = build(api);
       if (!api.open) return;
       const title = h('h1', { tabIndex: -1 }, v.title);
-      box.replaceChildren(h('header', null, h('div', null, v.left ?? btn('Fermer', () => api.close())), title, h('div', null, v.right)), h('div', { class: 'corps' }, v.body), v.foot ? h('footer', null, v.foot) : '');
+      box.replaceChildren(h('header', null, h('div', null, v.left ?? btn('Fermer', () => api.close())), title, h('div', null, v.right)), h('div', { class: 'corps' }, v.body), v.foot ? h('footer', null, v.foot) : '', ...(el && el.parentNode === box ? [el] : []));
       box.querySelector('.corps').scrollTop = y;
       box.querySelectorAll('.puces').forEach((p, i) => { p.scrollLeft = x[i] || 0; });
       if (focus) [...box.querySelectorAll('button,input,select')].find(e => (e.getAttribute('aria-label') || e.textContent) === focus)?.focus({ preventScroll: true });
@@ -86,9 +87,9 @@ export const ask = (title, options, text) => new Promise(done => {
     h('div', { class: 'carte' }, h('h2', null, title), text && h('p', null, text), options.map(([v, label, cls]) => btn(label, () => { value = v; box.close(); }, { cls: 'plein ' + (cls || 'doux') })), btn('Annuler', () => box.close(), { cls: 'plein' })));
   document.body.append(box); box.showModal();
 });
-let hide;
 export function toast(text) {
-  const el = document.querySelector('#annonce'), top = [...document.querySelectorAll('dialog[open]')].at(-1);
+  el ||= document.querySelector('#annonce'); // gardé : redessiner une fenêtre peut le retirer de la page
+  const top = [...document.querySelectorAll('dialog[open]')].at(-1);
   (top || document.body).append(el);
   el.textContent = text; el.classList.add('vu'); clearTimeout(hide);
   hide = setTimeout(() => { el.classList.remove('vu'); if (el.parentNode !== document.body) document.body.append(el); }, 2600);

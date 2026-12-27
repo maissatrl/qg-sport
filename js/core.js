@@ -1,5 +1,7 @@
 // Calculs, sans affichage. Repris de l'app iPhone : mêmes règles, mêmes noms dans les données.
 import DATA from './data.js';
+import ajouter from './doux.js';
+ajouter(DATA);
 export { DATA };
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>
@@ -60,6 +62,17 @@ export function target(p) {
   }
   return { kcal: manual ?? Math.round(Math.max(basal, need + delta) / 10) * 10, protein: Math.round(weight * perKilo), need: Math.round(need), goalTooLow: goalTooLow && (!p.but || p.but === 'perdre'), note };
 }
+
+/** Niveau d'activité pour un nombre de séances par semaine. Les séances douces au-delà de 5 n'ajoutent rien. */
+export const activite = n => (n < 2 ? 1.3 : n < 4 ? 1.45 : 1.6);
+/** Lipides et glucides en grammes : 30 % des calories en lipides, le reste en glucides. */
+export function macros(t) {
+  if (!t?.protein) return null;
+  const five = v => Math.max(0, Math.round(v / 5) * 5), fat = t.kcal * 0.3;
+  return { lipides: five(fat / 9), glucides: five((t.kcal - fat - t.protein * 4) / 4) };
+}
+/** IMC, pour un adulte seulement. */
+export const imc = p => (p.age >= 18 && p.height > 0 && p.weight > 0 ? p.weight / (p.height / 100) ** 2 : null);
 
 // Horaires et créneaux libres
 export const KINDS = { travail: 'Travail', cours: 'Cours', autre: 'Occupé' };
@@ -162,7 +175,7 @@ export const library = DATA.exercises, tutorial = name => DATA.tutorials[name], 
 export const lineFor = e => ({ name: e.name, sets: e.sets, reps: e.reps, kg: null });
 export const sessionText = s => joinLines(s.exercises.map(n => lineFor(library.find(e => e.name === n))));
 export function exercisesFor(zone, place) {
-  const list = library.filter(e => e.muscle !== 'cardio' && tutorial(e.name)?.main.includes(zone));
+  const list = library.filter(e => !['cardio', 'souplesse'].includes(e.muscle) && tutorial(e.name)?.main.includes(zone));
   const gym = list.filter(e => tutorial(e.name).gymOnly), home = list.filter(e => !tutorial(e.name).gymOnly);
   return place === 'maison' ? home : [...gym, ...home];
 }

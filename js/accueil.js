@@ -6,7 +6,7 @@ import { motDuJour, motSemaine, salut } from './mots.js';
 import { editWorkout, editCommitment, planSession, openBody, openLibrary, record, freeDays, showDay, newWorkout } from './sport.js';
 import { train } from './player.js';
 import { addFood, mealNow } from './repas.js';
-import { openQuestions } from './questions.js';
+import { openQuestions, pretPourPlus, monter, plusTard } from './questions.js';
 
 const HEROS = ['Montées de genoux', 'Jumping jacks', 'Squat', 'Curl biceps haltères', 'Fente arrière', 'Corde à sauter', 'Développé épaules haltères'];
 export const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -43,14 +43,15 @@ export function homeView(redraw, go) {
     h('div', { class: 'jours' }, week.map(d => { const list = store.workouts(d), ok = list.some(w => w.done.includes(d)); return h('button', { type: 'button', class: `${ok ? 'fait' : list.length ? 'prevu' : ''} ${d === today ? 'auj' : ''}`, 'aria-label': `${Day.long(d)}, ${ok ? 'séance faite' : list.length ? 'séance prévue' : 'rien de prévu'}`, onclick: () => { showDay(d); go('sport'); } }, Day.letter(d), h('i', null, ok ? icon('check') : String(Number(d.slice(8))))); })),
     h('p', { class: 'dim', style: { 'margin-top': '12px' } }, motSemaine(done, planned)));
 
-  const t = target(store.data.profile), eaten = Math.round(store.eaten(today).kcal), glasses = store.data.water[today] || 0;
+  const t = target(store.profil), eaten = Math.round(store.eaten(today).kcal), glasses = store.data.water[today] || 0;
   const water = v => { store.data.water[today] = Math.max(0, Math.min(30, v)); store.save(); };
-  return h('div', { class: 'pile' }, hero, tip(redraw), plan(), days,
+  return h('div', { class: 'pile' }, hero, tip(redraw), pretPourPlus() && h('section', { class: 'carte prochaine' }, h('div', null, h('h2', null, `Et si on passait à ${store.data.profile.niveau + 1} séances ?`), h('p', { class: 'dim' }, 'Deux semaines bien tenues, bravo. Tu peux en ajouter une, sans obligation.')), h('div', { class: 'deux', style: { gap: '10px' } }, btn('Pas encore', plusTard, { cls: 'doux' }), btn('Voir', monter, { cls: 'fort' }))), plan(), days,
     h('div', { class: 'deux' },
       h('section', { class: 'carte' }, h('h2', null, 'Repas'), h('div', null, h('p', { class: 'grand' }, eaten.toLocaleString('fr-FR')), h('p', { class: 'dim petit-texte' }, t ? `kcal notées sur ${t.kcal.toLocaleString('fr-FR')}` : 'kcal notées')),
         t && h('div', { class: 'jauge' }, h('i', { style: { '--v': `${Math.min(100, eaten / t.kcal * 100)}%` } })), btn('Noter un repas', () => addFood(today, mealNow()), { cls: 'doux', style: { 'padding-inline': '8px' } })),
       h('section', { class: 'carte' }, h('h2', null, 'Eau'), h('div', null, h('p', { class: 'grand' }, String(glasses)), h('p', { class: 'dim petit-texte' }, glasses >= 8 ? 'verres, au top !' : `verre${glasses > 1 ? 's' : ''} aujourd’hui`)),
         h('div', { class: 'jauge' }, h('i', { style: { '--v': `${Math.min(100, glasses / 8 * 100)}%` } })), h('div', { style: { display: 'flex', 'justify-content': 'space-between' } }, iconBtn('minus', 'Retirer un verre', () => water(glasses - 1)), iconBtn('plus', 'Ajouter un verre', () => water(glasses + 1), 'vert')))),
+    store.data.profile.but && store.data.profile.actuel == null && h('section', { class: 'carte prochaine' }, h('div', null, h('h2', null, 'Ton plan s’améliore'), h('p', { class: 'dim' }, 'Dis-moi ton rythme actuel et celui que tu vises. J’avance avec toi, petit à petit.')), btn('Mettre à jour mon plan', () => openQuestions(), { cls: 'doux plein' })),
     !store.data.profile.but && h('section', { class: 'carte prochaine' }, h('div', null, h('h2', null, 'Un QG fait pour toi'), h('p', { class: 'dim' }, 'Quatre questions, et tes repas et tes séances s’adaptent à ton objectif.')), btn('Répondre aux questions', () => openQuestions(), { cls: 'doux plein' })));
 }
 

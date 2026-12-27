@@ -4,7 +4,7 @@ import { store } from './store.js';
 import { h, icon, btn, iconBtn, chip, chips, group, row, action, field, textRow, numRow, timeRow, toggle, seg, stepper, sheet, ask, toast } from './ui.js';
 import { motionFigure, bodySVG, zoneAt } from './draw.js';
 import { train } from './player.js';
-import { programme } from './questions.js';
+import { programme, autreLieu } from './questions.js';
 
 const COLORS = [['rose', 'Corail'], ['lilac', 'Violet'], ['mint', 'Vert'], ['peach', 'Orange'], ['sky', 'Bleu'], ['yellow', 'Jaune']];
 const PLACES = [['maison', 'Sport à la maison'], ['salle', 'Salle de sport']];
@@ -102,9 +102,10 @@ function exerciseRows(draft, redraw) {
 }
 const colorRow = (draft, redraw) => h('div', { class: 'rang' }, h('span', { class: 'nom' }, 'Couleur'), h('span', { class: 'couleurs' }, COLORS.map(([k, t]) =>
   h('button', { type: 'button', 'aria-label': t, 'aria-pressed': String(k === draft.color), style: { '--c': `var(--${k})` }, onclick: () => { draft.color = k; redraw(); } }, k === draft.color && icon('check')))));
-const placeRow = (draft, redraw) => h('div', { class: 'rang' }, h('div', { style: { flex: 1 } }, seg('Type de séance', PLACES, draft.place || store.prefs.lieu, v => { draft.place = v; store.pref('lieu', v); redraw(); })));
+const placeRow = (draft, redraw) => h('div', { class: 'rang' }, h('div', { style: { flex: 1 } }, seg('Type de séance', PLACES, draft.place || store.prefs.lieu, v => { if (autreLieu(draft, v)) toast(v === 'salle' ? 'J’ai mis la version en salle.' : 'J’ai mis la version maison.'); draft.place = v; store.pref('lieu', v); redraw(); })));
 
 // ——— Séances prêtes et corps ———
+const conseils = place => { const p = store.data.profile; return programme(p.but, p.niveau || p.seances || 3, p.lieux === 'deux' ? 'deux' : place).filter(s => s.place === place); };
 export function openLibrary(choose) {
   let muscle = null;
   sheet(api => {
@@ -115,7 +116,7 @@ export function openLibrary(choose) {
     return {
       title: 'Choisir une séance',
       body: [h('div', { class: 'pile', style: { 'margin-bottom': '20px' } }, seg('Lieu', PLACES, place, v => { store.pref('lieu', v); api.redraw(); }), muscleChips(muscle, v => { muscle = v; api.redraw(); })),
-        !muscle && store.data.profile.but && group('Conseillées pour toi', programme(store.data.profile.but, store.data.profile.seances || 3, place).filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).map(s => one(s, s.exercises))),
+        !muscle && store.data.profile.but && conseils(place).length > 0 && group('Conseillées pour toi', conseils(place).filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).map(s => one(s, s.exercises))),
         mine.length > 0 && group('Mes séances', mine.map(b => one(b, b.exercises))),
         group('Toutes prêtes', DATA.sessions.filter(s => s.place === place && (!muscle || s.muscles.includes(muscle))).map(s => one(s, sessionText(s))), 'Tu pourras tout modifier. Commence léger, et arrête un exercice s’il fait mal.')],
     };
@@ -171,9 +172,9 @@ export function editBubble(b) {
   });
 }
 /** Les créneaux libres des sept prochains jours, pour caler une séance en deux touches. */
-export function freeDays(duration, count = 7) {
+export function freeDays(duration, count = 7, sauf = null) {
   const today = Day.today, now = nowMinutes();
-  return Array.from({ length: count }, (_, i) => Day.shift(today, i)).map(day => ({ day, busy: [...store.occupied(day), ...(day === today ? [[0, Math.min(1440, now + 10)]] : [])] })).map(({ day, busy }) => {
+  return Array.from({ length: count }, (_, i) => Day.shift(today, i)).map(day => ({ day, busy: [...store.occupied(day, sauf), ...(day === today ? [[0, Math.min(1440, now + 10)]] : [])] })).map(({ day, busy }) => {
     // L'heure la plus proche de 18 h d'abord dans le calcul, puis un début par trou de la journée.
     const slots = proposals(busy, duration), best = slots.length ? bestStart(busy, duration) : null;
     return { day, best, slots: best === null ? [] : [...slots.filter(s => Math.abs(s - best) >= duration), best].sort((a, b) => a - b) };
@@ -217,7 +218,7 @@ export function editWorkout(workout, day, isNew = false) {
         group('Exercices', [exerciseRows(d, api.redraw), last && h('div', { class: 'dim petit-texte', style: { padding: '10px 0', 'white-space': 'pre-line' } }, h('b', null, `Dernière fois, le ${Day.text(last.day)}`), '\n' + last.exercises),
           toggle('Séance faite', isDone, v => { isDone = v; })], 'Touche un exercice pour régler les séries et le poids. Coche « Séance faite » pour garder tes charges en historique.'),
         group(null, [action(kept ? 'Gardée dans mes séances' : 'Garder dans mes séances', () => { store.put('bubbles', { id: uid(), name: d.name.trim() || 'Séance', duration: d.duration, color: d.color, exercises: d.exercises, place: d.place }); kept = true; api.redraw(); }, { disabled: kept }),
-          !isNew && action('Dupliquer au lendemain', () => { const w = save(); store.put('workouts', { ...structuredClone(w), id: uid(), day: Day.shift(day, 1), weekly: false, done: [] }); api.close(); toast('Copiée au lendemain.'); }),
+          !isNew && action('Dupliquer au lendemain', () => { const w = save(); store.put('workouts', { ...structuredClone(w), id: uid(), day: Day.shift(day, 1), weekly: false, done: [], plan: false }); api.close(); toast('Copiée au lendemain.'); }),
           !isNew && action('Supprimer', async () => { if (await ask(original.weekly ? 'Supprimer cette séance de toutes les semaines ?' : 'Supprimer cette séance ?', [['oui', 'Supprimer', 'doux rouge']])) { store.drop('workouts', d.id); api.close(); } }, { cls: 'rouge' })])],
     };
   });
