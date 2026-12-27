@@ -115,3 +115,11 @@ dialog::backdrop{background:#060a0dcc}
 .boutons{margin:0 0 24px}
 .conseil{padding:16px}.reprise{border:1.5px solid var(--deep)}
 .barres{display:grid;grid-template-columns:repeat(8,1fr);gap:7px;align-items:end;padding:16px 0 12px;text-align:center;font-size:.75rem}.barres div{display:grid;justify-items:center;gap:4px;align-content:end}.barres span{font-weight:700;min-height:1.2em}.barres i{display:block;width:100%;max-width:26px;border-radius:7px;background:var(--deep)}.barres i.vide{background:var(--busy)}.barres small{color:var(--dim);white-space:nowrap;min-height:1.3em;font-size:.6875rem}
+/* Séance : une case par exercice, un rond par série */
+.cases{display:flex;gap:4px;margin-bottom:14px}.cases i{flex:1;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--deep) var(--v),#2a3641 var(--v))}.cases i.ici{height:10px;margin-top:-2px;border-radius:5px}
+.series>div{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:10px}.series>div>span{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:2px solid #45535f;color:#a7b4be;font-weight:700}.series>div>span.ici{border-color:var(--deep);color:var(--deep)}.series>div>span.faite{border-color:var(--deep);background:var(--deep);color:var(--on)}.series .ic{width:22px;height:22px}
+.suivant{display:grid;gap:6px;text-align:center}
+.effort{grid-template-columns:minmax(0,1fr)}
+/* Petite flèche des menus déroulants */
+.rang select{padding-right:20px;background:linear-gradient(45deg,transparent 50%,var(--deep) 50%) right 7px center/7px 7px no-repeat,linear-gradient(-45deg,transparent 50%,var(--deep) 50%) right 0 center/7px 7px no-repeat}
+@media(max-width:350px){.effort .rang input{width:4.5em}.rang:has(select) .nom{flex:none}.rang select{flex:1;max-width:none;text-align-last:right}}

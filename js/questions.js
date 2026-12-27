@@ -3,7 +3,7 @@ import { Day, target, macros, imc, activite, pos, plain, short, plural } from '.
 import { store } from './store.js';
 import { h, icon, btn, iconBtn, chip, seg, stepper, group, row, action, numRow, field, sheet, ask, toast } from './ui.js';
 import { SANS } from './plats.js';
-import { FAMILLES, prete, adapter, materielChips } from './pretes.js';
+import { FAMILLES, prete, cetteSemaine, adapter, materielChips } from './pretes.js';
 import { debutant } from './niveau.js';
 import { reglage, semaine as semaineDe, valider, programmeModifiable } from './plan.js';
 
@@ -32,7 +32,8 @@ const semaine = (but, n) => { const p = PROGRAMMES[but], x = Math.min(7, Math.ma
 export function programme(but, n, lieux) {
   const ids = semaine(but, n), where = ids.map(x => (lieux !== 'deux' ? lieux : ['cardio', 'abdos', 'souple'].includes(x) ? 'maison' : 'salle'));
   if (lieux === 'deux' && n > 1 && !ids.some(x => ['cardio', 'abdos'].includes(x))) where[ids.includes('corps') ? ids.lastIndexOf('corps') : ids.length - 1] = 'maison';
-  return ids.map((id, i) => prete(FAMILLES.find(f => f.id === id), where[i], { masse: but === 'masse' && !debutant() }));
+  // La même séance deux fois dans la semaine : une version chacune.
+  return ids.map((id, i) => prete(FAMILLES.find(f => f.id === id), where[i], { masse: but === 'masse' && !debutant(), v: (cetteSemaine() + ids.slice(0, i).filter(x => x === id).length) % 2 }));
 }
 /** Premier palier : un peu plus que d'habitude, jamais plus que le rythme visé. */
 export const depart = (actuel, vise) => Math.min(vise, Math.max(2, actuel + 1));
@@ -96,7 +97,7 @@ export function openQuestions(done = () => {}) {
       reperes, plan,
     ];
     async function commencer(n) {
-      if (n === p.niveau || (r.choix.size && !await ask(`Commencer à ${plural(n, 'séance')} ?`, [['oui', 'Refaire la proposition', 'fort']], 'Je refais une proposition : les séances que tu viens de modifier seront remplacées. Ton heure, tes jours et ton trajet restent.'))) return;
+      if (n === p.niveau || (r.choix.size && !await ask(`Commencer à ${plural(n, 'séance')} ?`, [['oui', 'Refaire la proposition', 'fort']], 'Je refais une proposition : les séances que tu viens de modifier seront remplacées. Ton heure et tes jours restent.'))) return;
       Object.assign(p, { niveau: n, palier: Day.today }); store.save(); r = reglage(programme(d.but, n, d.lieux), r.weekly); api.redraw();
     }
     function reperes() {

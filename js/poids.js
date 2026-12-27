@@ -23,7 +23,7 @@ export function progres() {
   const all = new Map();
   for (const log of store.data.logs.toSorted((a, b) => (a.day < b.day ? -1 : 1))) for (const l of parseLines(log.exercises)) {
     // L'échauffement et les étirements ne sont pas des progrès à suivre.
-    if (!l.sets || store.exercise(l.name)?.muscle === 'souplesse' || (l.sets === 1 && secondsOf(l) >= 60 && secondsOf(l) <= 300)) continue;
+    if (!l.sets || ['souplesse', 'echauffement'].includes(store.exercise(l.name)?.muscle) || (l.sets === 1 && secondsOf(l) >= 60 && secondsOf(l) <= 300)) continue;
     if (!all.has(l.name)) all.set(l.name, []);
     all.get(l.name).push({ day: log.day, l });
   }
@@ -38,7 +38,7 @@ export function progres() {
 const jourCourt = d => Day.text(d, { day: 'numeric', month: 'short' });
 const openExo = x => sheet(() => ({ title: x.name, body: [x.points.length > 1 ? group('Mon évolution', [chart(x.points, { label: 'séances', unit: x.unit })], x.unit === 'kg' ? 'Le poids le plus lourd de chaque séance, en kilos.' : x.unit === 's' ? 'La durée d’une série, en secondes.' : x.unit === 'min' ? 'La durée, en minutes.' : 'Les répétitions par série.') : h('p', { class: 'carte dim', style: { 'margin-bottom': '22px' } }, 'La courbe arrive dès la deuxième fois.'),
   group('Séance par séance', x.list.toReversed().map(({ day, l }) => row(Day.text(day), detail(l))))] }));
-const openLog = log => sheet(() => ({ title: log.name, body: group(Day.long(log.day), parseLines(log.exercises).map(l => row(l.name, detail(l)))) }));
+const openLog = log => sheet(() => ({ title: log.name, body: group(Day.long(log.day), [log.kcal > 0 && store.prefs.depense !== false && row('Calories dépensées', `environ ${log.kcal} kcal`), parseLines(log.exercises).map(l => row(l.name, detail(l)))]) }));
 function semaines() {
   const list = Array.from({ length: 8 }, (_, i) => Day.week(Day.shift(Day.today, (i - 7) * 7))).map(w => ({ d: w[0], n: store.weekCount(w).done })), max = Math.max(3, ...list.map(x => x.n));
   return h('div', { class: 'barres', role: 'img', 'aria-label': `Séances faites par semaine : ${list.map(x => `${jourCourt(x.d)}, ${x.n}`).join(' ; ')}` }, list.map((x, i) => h('div', null, h('span', null, x.n ? String(x.n) : ''), h('i', { style: { height: `${Math.max(3, x.n / max * 96)}px` }, class: x.n ? '' : 'vide' }), h('small', null, i === 7 ? 'en cours' : i % 2 ? '' : jourCourt(x.d)))));

@@ -4,7 +4,7 @@ import { h, icon, btn, iconBtn, sheet } from './ui.js';
 import { motionFigure } from './draw.js';
 import { motDuJour, motSemaine, salut } from './mots.js';
 import { editWorkout, editCommitment, lancer, reprendre, terminer, freeDays, showDay, newWorkout } from './sport.js';
-import { openLibrary, bouger } from './pretes.js';
+import { openLibrary, bouger, depenseTexte } from './pretes.js';
 import { enCours } from './player.js';
 import { backup, reprendreFichier } from './profil.js';
 import { addFood, mealNow } from './repas.js';
@@ -20,10 +20,10 @@ function next() {
   for (let i = 0; i < 7; i++) { const day = Day.shift(Day.today, i), w = store.workouts(day).find(x => !x.done.includes(day)); if (w) return { w, day }; }
   return null;
 }
-const start = ({ w, day }) => lancer(w, structuredClone(w), day);
+const start = ({ w, day }) => lancer(store.vue(w, day), store.vue(w, day), day);
 
 export function homeView(redraw, go) {
-  const today = Day.today, week = Day.week(today), upcoming = next(), hasLines = upcoming && parseLines(upcoming.w.exercises).length > 0, isToday = upcoming?.day === today;
+  const today = Day.today, week = Day.week(today), upcoming = next(), hasLines = upcoming && parseLines(store.vue(upcoming.w, upcoming.day).exercises).length > 0, isToday = upcoming?.day === today;
   const doneToday = store.workouts(today).filter(w => w.done.includes(today)), { done, planned } = store.weekCount(week), streak = store.streak;
   const hero = h('section', { class: 'heros' }, h('p', { class: 'jour' }, salut(store.prefs.prenom), h('span', null, Day.long(today).replace(/^./, c => c.toUpperCase()))),
     h('h1', { class: 'mot' }, doneToday.length && !isToday ? 'Séance faite. Savoure.' : motDuJour()),
@@ -34,9 +34,9 @@ export function homeView(redraw, go) {
     h('div', { class: 'deux', style: { gap: '10px' } }, btn('Terminer', () => terminer(redraw), { cls: 'doux' }), btn('Reprendre', reprendre, { cls: 'fort', ic: 'play' })));
   const plan = () => {
     if (upcoming) {
-      const { w, day } = upcoming, busy = store.busy(day)[0], late = isToday && w.start < nowMinutes(), lines = parseLines(w.exercises);
+      const { w, day } = upcoming, busy = store.busy(day)[0], late = isToday && w.start < nowMinutes(), lines = parseLines(store.vue(w, day).exercises);
       return h('section', { class: 'carte prochaine' }, h('div', null, h('p', { class: 'quand' }, `${isToday ? (late ? 'Aujourd’hui, dès que tu peux' : 'Aujourd’hui') : Day.relative(day).replace(/^./, c => c.toUpperCase())} à ${clock(w.start)}`.replace('peux à', 'peux. Prévue à')), h('h2', null, w.name),
-        h('p', { class: 'dim' }, [lengthText(w.duration), lines.length > 0 && plural(lines.length, 'exercice'), busy && `${busy.commitment.name?.trim() || commitmentTitle(busy.commitment).toLowerCase()} jusqu’à ${clock(busy.commitment.end)}`].filter(Boolean).join(', '))),
+        h('p', { class: 'dim' }, [lengthText(w.duration), lines.length > 0 && plural(lines.length, 'exercice'), depenseTexte(lines), busy && `${busy.commitment.name?.trim() || commitmentTitle(busy.commitment).toLowerCase()} jusqu’à ${clock(busy.commitment.end)}`].filter(Boolean).join(', '))),
       h('div', { class: 'deux', style: { gap: '10px' } }, btn('Voir la séance', () => editWorkout(w, day), { cls: 'doux' }), btn('Mon planning', () => { showDay(day); go('sport'); }, { cls: 'doux' })));
     }
     const free = freeDays(45, 4).flatMap(({ day, best }) => (best === null || (day === today && doneToday.length) ? [] : [{ day, s: best }])).slice(0, 2);
@@ -57,7 +57,7 @@ export function homeView(redraw, go) {
         t && h('div', { class: 'jauge' }, h('i', { style: { '--v': `${Math.min(100, eaten / t.kcal * 100)}%` } })), btn('Noter un repas', () => addFood(today, mealNow()), { cls: 'doux', style: { 'padding-inline': '8px' } })),
       h('section', { class: 'carte' }, h('h2', null, 'Eau'), h('div', null, h('p', { class: 'grand' }, String(glasses)), h('p', { class: 'dim petit-texte' }, glasses >= 8 ? 'verres, au top !' : `verre${glasses > 1 ? 's' : ''} aujourd’hui`)),
         h('div', { class: 'jauge' }, h('i', { style: { '--v': `${Math.min(100, glasses / 8 * 100)}%` } })), h('div', { style: { display: 'flex', 'justify-content': 'space-between' } }, iconBtn('minus', 'Retirer un verre', () => water(glasses - 1)), iconBtn('plus', 'Ajouter un verre', () => water(glasses + 1), 'vert')))),
-    store.data.profile.but && store.data.profile.actuel == null && h('section', { class: 'carte prochaine' }, h('div', null, h('h2', null, 'Ton plan s’améliore'), h('p', { class: 'dim' }, 'Dis-moi ton rythme actuel et celui que tu vises. J’avance avec toi, petit à petit.')), btn('Mettre à jour mon plan', () => openQuestions(), { cls: 'doux plein' })),
+    store.data.profile.but && store.data.profile.seances == null && h('section', { class: 'carte prochaine' }, h('div', null, h('h2', null, 'Ton plan s’améliore'), h('p', { class: 'dim' }, 'Dis-moi ton rythme actuel et celui que tu vises. J’avance avec toi, petit à petit.')), btn('Mettre à jour mon plan', () => openQuestions(), { cls: 'doux plein' })),
     !store.data.profile.but && h('section', { class: 'carte prochaine' }, h('div', null, h('h2', null, 'Un QG fait pour toi'), h('p', { class: 'dim' }, 'Quatre questions, et tes repas et tes séances s’adaptent à ton objectif.')), btn('Répondre aux questions', () => openQuestions(), { cls: 'doux plein' })));
 }
 

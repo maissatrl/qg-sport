@@ -6,6 +6,7 @@ import { sportView } from './sport.js';
 import { mealsView } from './repas.js';
 import { weightView } from './poids.js';
 import { profileView } from './profil.js';
+import { renouveler } from './pretes.js';
 
 const TABS = [['accueil', 'Accueil', 'home', homeView], ['sport', 'Sport', 'sport', sportView], ['repas', 'Repas', 'repas', mealsView], ['poids', 'Progrès', 'poids', weightView], ['profil', 'Profil', 'profil', profileView]];
 const view = document.querySelector('#vue'), nav = document.querySelector('#onglets');
@@ -24,7 +25,7 @@ function draw() {
 function go(id) { document.activeElement?.blur(); tab = id; draw(); scrollTo(0, 0); }
 
 history.scrollRestoration = 'manual'; // on revient toujours en haut, là où s'affiche une séance à reprendre
-store.load();
+store.load(); renouveler();
 // Pendant la frappe, on ne redessine pas le champ sous les doigts.
 store.onChange(() => { if (!(view.contains(document.activeElement) && document.activeElement.matches('input'))) draw(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && day !== Day.today) { day = Day.today; draw(); } });

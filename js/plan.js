@@ -1,13 +1,13 @@
-// Programme de la semaine : le site propose, la personne décide. Jours, heure, trajet et chaque séance se modifient.
+// Programme de la semaine : le site propose, la personne décide. Jours, heure et chaque séance se modifient.
 import { Day, clock, proposals, overlaps, plural, lengthText, commitmentTitle, parseLines } from './core.js';
 import { store } from './store.js';
-import { h, icon, btn, iconBtn, chip, group, action, stepper, timeRow, toggle, sheet, toast } from './ui.js';
+import { h, icon, btn, iconBtn, chip, group, action, timeRow, toggle, sheet, toast } from './ui.js';
 import { newWorkout, freeDays, editCommitment } from './sport.js';
 import { openLibrary } from './pretes.js';
 import { programme } from './questions.js';
 
 const demain = () => Day.shift(Day.today, 1);
-const fiche = ({ name, duration, color, exercises, place }) => ({ name, duration, color, exercises, place: place || 'maison' });
+const fiche = ({ name, duration, color, exercises, place, autre }) => ({ name, duration, color, exercises, place: place || 'maison', ...(autre !== undefined && { autre }) });
 const suivant = (w, from) => { const a = w.day > from ? w.day : from; return Day.shift(a, (Day.weekday(w.day) - Day.weekday(a) + 7) % 7); };
 export const actives = () => store.data.workouts.filter(w => w.plan && w.weekly && !w.fin);
 const permis = d => !store.prefs.jours || store.prefs.jours.includes(Day.weekday(d));
@@ -23,7 +23,7 @@ export function preparer(list, weekly = true, { choix = new Map(), replacer = fa
   const poser = (i, s, w, day, start) => {
     used.add(day);
     if (w && s === w && weekly && Day.weekday(day) === Day.weekday(w.day)) garde.push({ i, s, w, day, start });
-    else { ajoute.push({ i, s: fiche(s), w, day, start }); if (w) stop.add(w); }
+    else { ajoute.push({ i, s: fiche(s === w ? store.vue(w, suivant(w, from)) : s), w, day, start }); if (w) stop.add(w); }
   };
   for (const [i, c] of choix) if (c?.w) pris.add(c.w);
   list.forEach((s, i) => {
@@ -69,15 +69,15 @@ function modifier(r, item, done, isNew) {
   sheet(api => {
     const zone = h('div'), heure = timeRow('Heure de début', c.start, v => { c.start = Math.min(v, 1425); montrer(); }), autres = semaine(r).tout.filter(x => x.i !== item.i);
     const montrer = () => {
-      const here = autres.filter(x => x.day === c.day).map(x => [x.start, x.start + x.s.duration]), t = store.trajet;
-      const clash = store.busy(c.day).find(b => overlaps(b.start - t, b.end + t, c.start, c.start + c.s.duration)), double = here.some(([a, b]) => overlaps(a, b, c.start, c.start + c.s.duration));
+      const here = autres.filter(x => x.day === c.day).map(x => [x.start, x.start + x.s.duration]);
+      const clash = store.busy(c.day).find(b => overlaps(b.start, b.end, c.start, c.start + c.s.duration)), double = here.some(([a, b]) => overlaps(a, b, c.start, c.start + c.s.duration));
       const pris = [...store.occupied(c.day, out), ...here], libre = t => !pris.some(([a, b]) => overlaps(a, b, t, t + c.s.duration));
       // Les bords des trous du planning, puis quelques heures repères quand elles sont libres.
       const slots = (pris.length ? proposals(pris, c.s.duration, 360, 1320, 0) : []);
       for (const t of [store.heure, 480, 720, 1080, 1200]) if (libre(t) && !slots.some(x => Math.abs(x - t) < 60)) slots.push(t);
       slots.sort((x, y) => x - y);
       zone.replaceChildren(...[
-        clash && h('p', { class: 'alerte' }, icon('warn'), `Trop proche de « ${commitmentTitle(clash.commitment)} » (${clock(clash.start)} – ${clock(clash.end % 1440)}${t ? `, ${lengthText(t)} de trajet` : ''}). Tu peux quand même garder cette heure.`),
+        clash && h('p', { class: 'alerte' }, icon('warn'), `En même temps que « ${commitmentTitle(clash.commitment)} » (${clock(clash.start)} – ${clock(clash.end % 1440)}). Tu peux quand même garder cette heure.`),
         double && h('p', { class: 'alerte' }, icon('warn'), 'Tu as déjà une autre séance à cette heure-là.'),
         h('div', { style: { padding: '10px 0' } }, h('p', { class: 'dim petit-texte', style: { 'margin-bottom': '8px' } }, slots.length ? 'Tes créneaux libres ce jour-là' : 'Pas de trou assez long ce jour-là.'),
           h('div', { class: 'puces', style: { margin: 0, padding: 0, 'flex-wrap': 'wrap' } }, slots.map(s => chip(clock(s), s === c.start, () => { c.start = s; heure.querySelector('input').value = clock(s); montrer(); }))))].filter(Boolean));
@@ -109,12 +109,10 @@ function ouvrirHoraires(done) {
 export function programmeModifiable(r, debut = false) {
   const liste = h('div');
   const changer = () => { r.replacer = true; montrer(); montrerPris(); };
-  const pris = h('div'), exemple = h('p', { class: 'note', style: { margin: '-12px 16px 22px' } });
+  const pris = h('div');
   function montrerPris() {
-    pris.replaceChildren(debut ? group('Quand n’es-tu pas libre ?', horairesRows(changer), 'Travail, cours, rendez-vous… Je cale tes séances autour.')
-      : group(null, [action('Mes horaires ont changé', () => ouvrirHoraires(changer), { value: 'Modifier' })], 'Je tiens compte de ce qui est déjà dans ton planning.'));
-    const c = horaires().find(x => x.end > x.start && x.end + store.trajet < 1440);
-    exemple.textContent = !store.trajet ? 'Je peux caler une séance juste après tes horaires.' : c ? `Exemple : « ${commitmentTitle(c)} » finit à ${clock(c.end)}, donc séance possible dès ${clock(c.end + store.trajet)}.` : 'Je laisse ce temps libre avant et après tes horaires.';
+    pris.replaceChildren(debut ? group('Quand n’es-tu pas libre ?', horairesRows(changer), 'Travail, cours, rendez-vous… Je cale tes séances autour, avec une demi-heure de marge.')
+      : group(null, [action('Mes horaires ont changé', () => ouvrirHoraires(changer), { value: 'Modifier' })], 'Je cale tes séances autour de ton planning, avec une demi-heure de marge.'));
   }
   const ligne = (x, placee) => h('button', { type: 'button', class: 'seance', style: { '--c': `var(--${x.s.color})` }, onclick: () => modifier(r, x, montrer) },
     h('span', null, h('b', null, x.s.name), h('small', placee ? null : { class: 'accent' }, placee ? `${Day.text(x.day, { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, c => c.toUpperCase())} à ${clock(x.start)}, ${lengthText(x.s.duration)}` : 'Pas de créneau trouvé. Touche pour choisir.')), icon('pen', 'accent petit crayon'));
@@ -136,7 +134,6 @@ export function programmeModifiable(r, debut = false) {
     h('div', { style: { padding: '12px 0' } }, h('p', { style: { 'margin-bottom': '10px' } }, 'Les jours possibles'), jours),
     timeRow('Plutôt vers quelle heure ?', store.heure, v => { store.pref('heure', Math.min(v, 1380)); changer(); })]),
   pris,
-  group('Combien de temps pour aller au sport ?', [stepper(v => (v ? lengthText(v) : 'Aucun trajet'), store.trajet, { min: 0, max: 120, step: 15 }, v => { store.pref('trajet', v); changer(); })]), exemple,
   liste];
 }
 /** Le programme déjà calé, à changer quand on veut. */

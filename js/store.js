@@ -1,5 +1,6 @@
 // Données de la personne, gardées sur l'appareil au même format que l'app iPhone.
 import { PLATS, INGREDIENTS, SANS } from './plats.js';
+import { renommer } from './nouveaux.js';
 import { Day, uid, activite, busyOn, library, builtIn, parseLines, detail, norm } from './core.js';
 const KEY = 'qg-sport', PREFS = 'qg-sport-reglages';
 const empty = () => ({ entries: [], foods: [], favorites: [], water: {}, workouts: [], bubbles: [], logs: [], weighIns: [], commitments: [], exercises: [], profile: { sex: 'female', activity: 1.45 } });
@@ -13,7 +14,7 @@ const RULES = {
   entries: x => s(x.id) && day(x.day) && [0, 1, 2, 3].includes(x.meal) && portion(x.portion),
   foods: x => s(x.id) && s(x.name) && n(x.kcal) && n(x.protein),
   favorites: x => s(x.id) && s(x.name) && Array.isArray(x.items) && x.items.every(portion),
-  workouts: x => s(x.id) && s(x.name) && day(x.day) && n(x.start, 0, 1439) && n(x.duration, 1, 1440) && Array.isArray(x.done) && x.done.every(day) && COLORS.includes(x.color) && s(x.exercises) && (x.fin == null || day(x.fin)) && (x.skipped == null || (Array.isArray(x.skipped) && x.skipped.every(day))),
+  workouts: x => s(x.id) && s(x.name) && day(x.day) && n(x.start, 0, 1439) && n(x.duration, 1, 1440) && Array.isArray(x.done) && x.done.every(day) && COLORS.includes(x.color) && s(x.exercises) && (x.fin == null || day(x.fin)) && (x.skipped == null || (Array.isArray(x.skipped) && x.skipped.every(day))) && (x.autre == null || s(x.autre)),
   bubbles: x => s(x.id) && s(x.name) && n(x.duration, 1, 1440) && COLORS.includes(x.color) && s(x.exercises),
   logs: x => s(x.workout) && day(x.day) && s(x.name) && s(x.exercises),
   weighIns: x => day(x.day) && n(x.kg, 0.1),
@@ -29,6 +30,7 @@ export function clean(raw) {
     if (!Array.isArray(raw[k]) || !raw[k].every(x => x && typeof x === 'object' && RULES[k](x))) throw new Error('format');
     d[k] = raw[k];
   }
+  for (const x of [...d.workouts, ...d.bubbles, ...d.logs]) for (const k of ['exercises', 'autre']) if (s(x[k])) x[k] = renommer(x[k]);
   for (const [k, v] of Object.entries(raw.water || {})) if (day(k) && n(v, 0, 99)) d.water[k] = v;
   const p = raw.profile;
   d.profile = { sex: p.sex === 'male' ? 'male' : 'female', activity: n(p.activity, 1, 3) ? p.activity : 1.45 };
@@ -95,6 +97,10 @@ export const store = {
 
   // Sport
   workouts(d) { return this.data.workouts.filter(w => (w.weekly ? d >= w.day && !(w.fin && d >= w.fin) && Day.weekday(d) === Day.weekday(w.day) && !w.skipped?.includes(d) : d === w.day)).sort((a, b) => a.start - b.start); },
+  /** Semaine de l'autre version ? `exercises` sert la semaine de `w.day`, `autre` la suivante, puis on recommence. */
+  alterne(w, d, debut = w.day) { return !!w.weekly && typeof w.autre === 'string' && Math.round((Date.parse(d) - Date.parse(debut)) / 6048e5) % 2 !== 0; },
+  /** Copie de la séance telle qu'elle est ce jour-là : `exercises` contient la bonne version. */
+  vue(w, d) { const c = structuredClone(w); if (this.alterne(w, d)) [c.exercises, c.autre] = [w.autre, w.exercises]; return c; },
   /** Déplace la séance du jour `from`. Répétée : seulement cette fois, ou (`all`) cette semaine et les suivantes. Le passé ne bouge pas. */
   moveWorkout(w, from, to, start, all = false) {
     const list = this.data.workouts, gap = d => Day.shift(d, Math.round((Date.parse(to) - Date.parse(from)) / 864e5));
@@ -105,22 +111,21 @@ export const store = {
       Object.assign(w, { day: to, start, done: w.done.map(gap) });
       if (w.skipped) w.skipped = w.skipped.map(gap);
     } else if (all) {
-      const next = { ...structuredClone(w), id: uid(), day: to, start, done: w.done.filter(d => d >= from).map(gap), skipped: (w.skipped || []).filter(d => d >= from).map(gap) };
+      const next = { ...this.vue(w, from), id: uid(), day: to, start, done: w.done.filter(d => d >= from).map(gap), skipped: (w.skipped || []).filter(d => d >= from).map(gap) };
       logs(next.id, d => d >= from);
       w.done = w.done.filter(d => d < from); w.fin = from; list.push(next);
     } else {
-      const once = { ...structuredClone(w), id: uid(), day: to, start, weekly: false, plan: false, done: w.done.includes(from) ? [to] : [] };
-      delete once.skipped; delete once.fin;
+      const once = { ...this.vue(w, from), id: uid(), day: to, start, weekly: false, plan: false, done: w.done.includes(from) ? [to] : [] };
+      delete once.skipped; delete once.fin; delete once.autre;
       logs(once.id, d => d === from);
       w.done = w.done.filter(d => d !== from); w.skipped = [...(w.skipped || []), from]; list.push(once);
     }
     this.save();
   },
   busy(d) { return busyOn(this.data.commitments, d); },
-  /** Heure préférée, et temps à laisser libre avant et après le travail ou les cours. */
+  /** Heure préférée. Une demi-heure reste libre avant et après chaque horaire pris, voir `occupied`. */
   get heure() { return this.prefs.heure ?? 1080; },
-  get trajet() { return this.prefs.trajet ?? 30; },
-  occupied(d, except) { const t = this.trajet; return [...this.busy(d).map(b => [Math.max(0, b.start - t), Math.min(1440, b.end + t)]), ...this.workouts(d).filter(w => (except instanceof Set ? !except.has(w.id) : w.id !== except)).map(w => [w.start, w.start + w.duration])]; },
+  occupied(d, except) { const t = 30; return [...this.busy(d).map(b => [Math.max(0, b.start - t), Math.min(1440, b.end + t)]), ...this.workouts(d).filter(w => (except instanceof Set ? !except.has(w.id) : w.id !== except)).map(w => [w.start, w.start + w.duration])]; },
   setLog(log, workout, d) { this.data.logs = this.data.logs.filter(l => !(l.workout === workout && l.day === d)); if (log) this.data.logs.push(log); },
   lastLog(name, before) { return this.data.logs.filter(l => l.name === name && l.day < before).sort((a, b) => (a.day < b.day ? 1 : -1))[0]; },
   exercise(name) { return [...this.data.exercises, ...library].find(e => e.name === name); },
@@ -147,7 +152,7 @@ export const store = {
    * Enregistre une séance. `original` : version d'avant (ou null), `from` : jour où elle a été ouverte, `day` : jour choisi,
    * `doneText` : ce qui a vraiment été fait, au sortir de l'entraînement.
    */
-  saveWorkout(draft, { original = null, from, day: to, isDone, doneText = null }) {
+  saveWorkout(draft, { original = null, from, day: to, isDone, doneText = null, kcal = null }) {
     const w = structuredClone(draft);
     w.name = w.name.trim() || 'Séance';
     w.start = Math.min(w.start, 1425);
@@ -156,14 +161,17 @@ export const store = {
     if (w.fin && w.day >= w.fin) delete w.fin;
     w.done = w.done.filter(d => d !== from && d !== to);
     if (isDone) w.done.push(to);
+    // Ce qui a été réglé vaut pour la version de ce jour-là : on la remet à sa place.
+    if (!w.weekly) delete w.autre;
+    else if (w.day !== to && this.alterne(w, to)) [w.exercises, w.autre] = [w.autre, w.exercises];
     const i = this.data.workouts.findIndex(x => x.id === w.id);
     if (i < 0) this.data.workouts.push(w); else this.data.workouts[i] = w;
     if (from !== to) this.setLog(null, w.id, from);
     // Une séance déjà faite et non modifiée garde l'historique du mode entraînement.
-    const keep = doneText === null && isDone && to === from && w.exercises === original?.exercises && this.data.logs.some(l => l.workout === w.id && l.day === to);
+    const keep = doneText === null && isDone && to === from && draft.exercises === original?.exercises && this.data.logs.some(l => l.workout === w.id && l.day === to);
     if (!keep) {
-      const text = doneText ?? w.exercises;
-      this.setLog(isDone && text.trim() ? { workout: w.id, day: to, name: w.name, exercises: text } : null, w.id, to);
+      const text = doneText ?? draft.exercises;
+      this.setLog(isDone && text.trim() ? { workout: w.id, day: to, name: w.name, exercises: text, ...(kcal && { kcal }) } : null, w.id, to);
     }
     this.save();
     return w;

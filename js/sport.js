@@ -1,10 +1,11 @@
 import { Day, uid, clock, plural, lengthText, commitmentTitle, proposals, bestStart, overlaps, parseLines, joinLines, lineFor, detail, num, plain,
-  MUSCLES, ZONES, zoneTitle, library, tutorial, motionOf, exercisesFor, suggestion, nowMinutes } from './core.js';
+  MUSCLES, ZONES, zoneTitle, library, tutorial, motionOf, exercisesFor, suggestion, tourner, nowMinutes } from './core.js';
 import { store } from './store.js';
 import { h, icon, btn, iconBtn, chip, chips, group, row, action, field, textRow, numRow, timeRow, toggle, seg, stepper, sheet, ask, toast } from './ui.js';
 import { motionFigure, bodySVG, visible, zoneAt } from './draw.js';
 import { train, enCours, oublier } from './player.js';
-import { openLibrary, basculer, FAMILLES, prete, parties, minutes as compter } from './pretes.js';
+import { openLibrary, basculer, autreVersion, cetteSemaine, FAMILLES, prete, parties, minutes as compter, depense, depenseTexte } from './pretes.js';
+import { prefere, memoriser, lignes as echauffer, separer, remplacer, menu } from './echauffement.js';
 import { faisable, convient, ligne } from './niveau.js';
 
 const COLORS = [['rose', 'Corail'], ['lilac', 'Violet'], ['mint', 'Vert'], ['peach', 'Orange'], ['sky', 'Bleu'], ['yellow', 'Jaune']];
@@ -118,14 +119,14 @@ const ETIRE = [['Étirement des hanches', ['fessiers', 'quadriceps']], ['Étirem
 const etirer = zones => ETIRE.filter(([, z]) => z.some(x => zones.includes(x))).slice(0, 3).map(([n]) => ({ ...ligne(n), sets: 1 }));
 /** Version courte : un exercice par muscle à tour de rôle, trois au minimum quand il y en a assez. */
 export function rapide(zones, place) {
-  const out = [], lists = zones.map(z => exosPour(z, place).filter(e => convient(e.name, place))), size = Math.max(3, Math.min(6, zones.length));
+  const out = [], lists = zones.map(z => tourner(exosPour(z, place).filter(e => convient(e.name, place)), cetteSemaine())), size = Math.max(3, Math.min(6, zones.length));
   for (let i = 0; out.length < size && lists.some(l => l[i]); i++) for (const l of lists) if (l[i] && !out.includes(l[i]) && out.length < size) out.push(l[i]);
   return out;
 }
 export function openBody(choose) {
   let zones = [], picked = [], warm = true, back = false;
   sheet(api => {
-    const place = store.prefs.lieu, refill = () => { picked = suggestion(zones, store.prefs.lieu, convient); api.redraw(); };
+    const place = store.prefs.lieu, refill = () => { picked = suggestion(zones, store.prefs.lieu, convient, cetteSemaine()); api.redraw(); };
     const flip = z => { zones = zones.includes(z) ? zones.filter(x => x !== z) : [...zones, z]; navigator.vibrate?.(8); refill(); };
     // Les deux personnages partagent la même sélection.
     const figure = sex => h('div', { 'aria-hidden': 'true' }, h('div', { svg: bodySVG(sex, back, zones), onclick: e => {
@@ -134,10 +135,10 @@ export function openBody(choose) {
     } }));
     const every = [...new Set(zones.flatMap(z => exosPour(z, place)))], tous = every.length > 0 && every.every(e => picked.includes(e));
     const faire = list => {
-      const first = { ...ligne(place === 'maison' ? 'Marche sur place rapide' : 'Vélo'), sets: 1, reps: '5 min' }, all = [...(warm ? [first] : []), ...list.map(ligne), ...(warm ? etirer(zones) : [])];
+      const all = [...echauffer(prefere(place), list), ...list.map(ligne), ...(warm ? etirer(zones) : [])];
       return { name: zones.slice(0, 3).map(zoneTitle).join(', '), duration: Math.max(15, Math.ceil((compter(all) - 5) / 15) * 15), color: 'sky', exercises: joinLines(all), place };
     };
-    const prendre = b => { api.close(); choose(b); }, minutes = faire(picked).duration, courte = rapide(zones, place), complete = suggestion(zones, place, convient), famille = famillePour(zones, place);
+    const prendre = b => { api.close(); choose(b); }, minutes = faire(picked).duration, courte = rapide(zones, place), complete = suggestion(zones, place, convient, cetteSemaine()), famille = famillePour(zones, place);
     const ligneSeance = (title, b) => h('button', { type: 'button', class: 'seance', style: { '--c': `var(--${b.color})` }, onclick: () => prendre(b) },
       h('span', null, h('span', { class: 'tete' }, h('b', null, title), h('span', { class: 'dim' }, lengthText(b.duration))), h('small', null, names(b.exercises))));
     return {
@@ -152,7 +153,7 @@ export function openBody(choose) {
         (complete.length > 1 || famille) && group('Séances toutes faites', [courte.length < complete.length && ligneSeance('Rapide', faire(courte)), complete.length > 1 && ligneSeance('Complète', faire(complete)), famille && ligneSeance(famille.nom, prete(famille, place))], 'Touche une séance pour la prendre telle quelle.'),
         every.length > 0 && h('div', { class: 'tete-choix' }, h('h2', null, 'Ou choisis tes exercices'), btn(tous ? 'Tout retirer' : 'Tout sélectionner', () => { picked = tous ? [] : [...every]; api.redraw(); }, { cls: 'doux' })),
         zones.map(z => exosPour(z, place).length > 0 && group(zoneTitle(z), exosPour(z, place).map(e => pickRow(e, picked.includes(e), () => { picked = picked.includes(e) ? picked.filter(x => x !== e) : [...picked, e]; api.redraw(); })))),
-        every.length > 0 && group(null, [toggle('Échauffement et étirements', warm, v => { warm = v; api.redraw(); })], minutes > 90 && 'C’est une longue séance. Rien ne t’empêche de la couper en deux jours.'))],
+        every.length > 0 && group(null, [menu(place, prefere(place), k => { memoriser(place, k); api.redraw(); }), toggle('Étirements à la fin', warm, v => { warm = v; api.redraw(); })], minutes > 90 && 'C’est une longue séance. Rien ne t’empêche de la couper en deux jours.'))],
       foot: picked.length > 0 && btn(`Créer la séance, ${plural(picked.length, 'exercice')}, ${lengthText(minutes)}`, () => prendre(faire(picked)), { cls: 'principal' }),
     };
   });
@@ -188,14 +189,14 @@ export function freeDays(duration, count = 7, sauf = null) {
 }
 // ——— Séance ———
 export function editWorkout(workout, day, isNew = false) {
-  const original = isNew ? null : structuredClone(workout), d = structuredClone(workout), from = day;
+  const original = isNew ? null : store.vue(workout, day), d = store.vue(workout, day), from = day;
   d.place ||= store.prefs.lieu;
   let isDone = d.done.includes(day), kept = false;
   sheet(api => {
     const clash = store.busy(day).find(b => overlaps(b.start, b.end, d.start, d.start + d.duration));
     const slots = store.busy(day).length ? proposals(store.occupied(day, d.id), d.duration, 360, 1320, 0) : null, end = Math.min(1439, d.start + d.duration), last = store.lastLog(d.name.trim() || 'Séance', day);
     const save = () => store.saveWorkout(d, { original, from, day, isDone });
-    const apply = b => { Object.assign(d, { name: b.name, duration: b.duration, color: b.color, exercises: b.exercises, place: b.place }); if (store.busy(day).some(x => overlaps(x.start, x.end, d.start, d.start + d.duration))) d.start = bestStart(store.occupied(day, d.id), d.duration, d.start, 0); api.redraw(); };
+    const apply = b => { Object.assign(d, { name: b.name, duration: b.duration, color: b.color, exercises: b.exercises, place: b.place, autre: b.autre }); if (store.busy(day).some(x => overlaps(x.start, x.end, d.start, d.start + d.duration))) d.start = bestStart(store.occupied(day, d.id), d.duration, d.start, 0); api.redraw(); };
     return {
       title: isNew ? 'Nouvelle séance' : 'Séance', left: btn('Annuler', () => api.close()),
       right: btn('Enregistrer', () => { save(); api.close(); toast(isDone ? 'C’est noté, bien joué !' : `Rendez-vous ${Day.relative(day)} à ${clock(d.start)}.`); }),
@@ -207,14 +208,17 @@ export function editWorkout(workout, day, isNew = false) {
           timeRow('Début', d.start, v => { d.start = Math.min(v, 1425); api.redraw(); }),
           timeRow('Fin', end, v => { if (v <= d.start) toast('La fin doit être après le début.'); d.duration = Math.max(15, v - d.start); api.redraw(); }),
           row('Durée', lengthText(Math.min(d.duration, 1440 - d.start))),
+          depenseTexte(parseLines(d.exercises)) && row('Calories dépensées', depenseTexte(parseLines(d.exercises))),
           clash && h('p', { class: 'alerte', role: 'alert' }, icon('warn'), `Tu as « ${commitmentTitle(clash.commitment)} » de ${clock(clash.commitment.start)} à ${clock(clash.commitment.end)}.`),
           slots && h('div', { style: { padding: '10px 0' } }, h('p', { class: 'dim petit-texte', style: { 'margin-bottom': '8px' } }, slots.length ? 'Tes créneaux libres ce jour-là' : 'Aucun trou assez long ce jour-là. Raccourcis la séance ou change de jour.'),
             slots.length > 0 && chips(slots.map(s => chip(`${clock(s)} – ${clock(s + d.duration)}`, s === d.start, () => { d.start = s; api.redraw(); })))),
-          colorRow(d, api.redraw), toggle('Toutes les semaines', d.weekly, v => { d.weekly = v; })]),
-        group('Exercices', [exerciseRows(d, api.redraw), last && h('div', { class: 'dim petit-texte', style: { padding: '10px 0', 'white-space': 'pre-line' } }, h('b', null, `Dernière fois, le ${Day.text(last.day)}`), '\n' + last.exercises),
+          colorRow(d, api.redraw), toggle('Toutes les semaines', d.weekly, v => { d.weekly = v; if (v && d.autre === undefined) d.autre = autreVersion(d) ?? undefined; api.redraw(); }),
+          d.weekly && (typeof d.autre === 'string' || autreVersion(d)) && toggle('Varier les exercices', typeof d.autre === 'string', v => { d.autre = v ? autreVersion(d) ?? original?.autre ?? null : null; api.redraw(); })],
+          d.weekly && typeof d.autre === 'string' && `La semaine d’après : ${names(d.autre)}. Et ainsi de suite, une semaine sur deux.`),
+        group(d.weekly && typeof d.autre === 'string' ? 'Exercices de cette semaine' : 'Exercices', [parseLines(d.exercises).some(l => !['souplesse', 'echauffement'].includes(store.exercise(l.name)?.muscle) && l.name !== 'Marche tranquille') && menu(d.place, separer(parseLines(d.exercises)).k, k => { d.exercises = remplacer(d.exercises, k); if (typeof d.autre === 'string') d.autre = remplacer(d.autre, k); api.redraw(); }), exerciseRows(d, api.redraw), last && h('div', { class: 'dim petit-texte', style: { padding: '10px 0', 'white-space': 'pre-line' } }, h('b', null, `Dernière fois, le ${Day.text(last.day)}`), '\n' + last.exercises),
           toggle('Séance faite', isDone, v => { isDone = v; })], 'Touche un exercice pour régler les séries et le poids. Coche « Séance faite » pour garder tes charges en historique.'),
         group(null, [action(kept ? 'Gardée dans mes séances' : 'Garder dans mes séances', () => { store.put('bubbles', { id: uid(), name: d.name.trim() || 'Séance', duration: d.duration, color: d.color, exercises: d.exercises, place: d.place }); kept = true; api.redraw(); }, { disabled: kept }),
-          !isNew && action('Dupliquer au lendemain', () => { const w = save(); store.put('workouts', { ...structuredClone(w), id: uid(), day: Day.shift(day, 1), weekly: false, done: [], plan: false }); api.close(); toast('Copiée au lendemain.'); }),
+          !isNew && action('Dupliquer au lendemain', () => { const w = store.vue(save(), day); delete w.autre; store.put('workouts', { ...w, id: uid(), day: Day.shift(day, 1), weekly: false, done: [], plan: false }); api.close(); toast('Copiée au lendemain.'); }),
           !isNew && action('Supprimer', async () => { if (await ask(original.weekly ? 'Supprimer cette séance de toutes les semaines ?' : 'Supprimer cette séance ?', [['oui', 'Supprimer', 'doux rouge']])) { store.drop('workouts', d.id); api.close(); } }, { cls: 'rouge' })])],
     };
   });
@@ -244,7 +248,7 @@ export async function terminer(redraw) {
 /** Fin de l'entraînement : le plan garde les nouveaux poids, l'historique ce qui a vraiment été fait. */
 export function record(workout, original, from, run, jour = Day.today) {
   const d = { ...structuredClone(workout), exercises: run.planText };
-  store.saveWorkout(d, { original, from, day: d.weekly ? from : jour, isDone: true, doneText: run.doneText });
+  store.saveWorkout(d, { original, from, day: d.weekly ? from : jour, isDone: true, doneText: run.doneText, kcal: run.kcal ?? depense(parseLines(run.doneText)) });
   toast('Séance enregistrée. Fierté autorisée.');
 }
 

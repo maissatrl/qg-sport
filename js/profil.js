@@ -1,10 +1,10 @@
 import { VERSION, Day, pos, plain, plural, activite, target } from './core.js';
 import { store, clean } from './store.js';
 import { ouvrirProgramme, actives } from './plan.js';
-import { adapter, openMateriel } from './pretes.js';
+import { adapter, renouveler, openMateriel } from './pretes.js';
 import { materielTexte } from './niveau.js';
 import { openQuestions, butTitre, details, choisirKcal } from './questions.js';
-import { h, icon, btn, group, stepper, row, action, field, textRow, numRow, ask, toast } from './ui.js';
+import { h, icon, btn, group, stepper, row, action, field, textRow, numRow, ask, toast, toggle } from './ui.js';
 
 export async function backup() {
   const name = `qg-sport-${Day.today}.json`, file = new File([JSON.stringify(store.data)], name, { type: 'application/json' });
@@ -22,7 +22,7 @@ async function restore(file, redraw) {
   const count = `${data.workouts.length} séances planifiées, ${data.entries.length} aliments notés, ${data.weighIns.length} pesées.`;
   const vide = !store.prefs.bienvenue;
   if (!await ask(vide ? 'Reprendre ces données ?' : 'Remplacer tes données actuelles ?', [['oui', vide ? 'Reprendre' : 'Remplacer', 'fort']], `Ce fichier contient ${count}${vide ? '' : ' Ce qui est ici aujourd’hui sera effacé.'}`)) return;
-  store.replace(data); redraw(); toast('Tes données sont de retour.');
+  store.replace(data); renouveler(); redraw(); toast('Tes données sont de retour.');
 }
 
 /** Bouton qui recharge un fichier de sauvegarde. */
@@ -48,10 +48,12 @@ export function profileView(redraw) {
   const last = store.prefs.sauvegarde;
   return h('div', null, h('h1', { style: { margin: '0 0 16px' } }, 'Mon profil'),
     group('Mon objectif', [action(p.but ? butTitre(p.but) : 'Répondre aux questions', () => openQuestions(redraw), { ic: 'flame', value: p.but ? 'Modifier' : '' }), actives().length > 0 && action('Mon programme', () => ouvrirProgramme(), { ic: 'sport', value: plural(actives().length, 'séance') })], 'Il règle tes calories, tes protéines, tes plats et les séances conseillées.'),
-    group('Moi', [textRow('Prénom (option)', store.prefs.prenom, v => store.pref('prenom', v.trim()), { maxLength: 24, autocomplete: 'given-name' }), select('Sexe (pour la formule)', 'sex', [['female', 'Femme'], ['male', 'Homme']]), number('Âge', 'age', 'ans', true), number('Taille', 'height', 'cm'), poids, number('Poids objectif (option)', 'goal', 'kg'),
-      p.actuel != null ? stepper(v => (v ? `${plural(v, 'séance')} par semaine en ce moment` : 'Pas de sport en ce moment'), p.actuel, { min: 0, max: 7 }, v => { p.actuel = v; set('activity', activite(v)); }) : select('Activité', 'activity', [[1.3, 'Peu d’activité'], [1.45, '2 à 3 séances'], [1.6, '4 séances ou plus']])]),
+    group('Moi', [textRow('Prénom (option)', store.prefs.prenom, v => store.pref('prenom', v.trim()), { maxLength: 24, autocomplete: 'given-name' }), select('Sexe (pour la formule)', 'sex', [['female', 'Femme'], ['male', 'Homme']]), number('Âge', 'age', 'ans', true), number('Taille', 'height', 'cm'), poids, number('Poids objectif (option)', 'goal', 'kg')]),
+    group('Le sport en ce moment', [stepper(v => (v ? `${plural(v, 'séance')} par semaine` : 'Pas de sport'), p.actuel ?? (p.activity >= 1.6 ? 4 : p.activity >= 1.4 ? 2 : 0), { min: 0, max: 7 }, v => { p.actuel = v; set('activity', activite(v)); }),
+      p.seances && action('Ce que je vise', () => openQuestions(redraw), { value: plural(p.seances, 'séance') })], 'Mets ce que tu fais vraiment aujourd’hui, pas ce que tu voudrais faire. Je m’en sers pour calculer tes calories.'),
     group('Mon entraînement', [field('Niveau', h('select', { onchange: e => { const n = adapter(x => { x.debutant = e.target.value === 'oui'; }); toast(n ? `${plural(n, 'séance')} à jour dans ton planning.` : 'C’est noté.'); } }, [['', 'À préciser'], ['oui', 'Je débute'], ['non', 'J’ai l’habitude']].filter(([v]) => v || p.debutant == null).map(([v, t]) => h('option', { value: v, selected: v === (p.debutant == null ? '' : p.debutant ? 'oui' : 'non') }, t)))),
-      action('Matériel à la maison', () => openMateriel(redraw), { value: materielTexte() })], 'Ils changent les exercices proposés, jamais les séances que tu as modifiées.'), box,
+      action('Matériel à la maison', () => openMateriel(redraw), { value: materielTexte() }),
+      toggle('Calories dépensées', store.prefs.depense !== false, v => { store.pref('depense', v); })], 'Niveau et matériel changent les exercices proposés, jamais les séances que tu as modifiées. Les calories dépensées s’affichent avant et après chaque séance.'), box,
     group('Mes données', [action('Sauvegarder dans un fichier', backup, { ic: 'share' }), action('Reprendre une sauvegarde', () => pick.click(), { ic: 'down' }), pick],
       `Tout reste sur cet appareil, sans compte. Si tu effaces le site ou l’icône, tes données partent avec : pense à sauvegarder de temps en temps.${last ? ` Dernière sauvegarde le ${Day.text(last)}.` : ''}`),
     group('Le site', [row('Version', VERSION), action('Chercher une mise à jour', async () => {

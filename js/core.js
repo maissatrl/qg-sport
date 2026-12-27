@@ -1,9 +1,10 @@
 // Calculs, sans affichage. Repris de l'app iPhone : mêmes règles, mêmes noms dans les données.
 import DATA from './data.js';
 import ajouter from './doux.js';
-ajouter(DATA);
+import nouveaux from './nouveaux.js';
+nouveaux(DATA); ajouter(DATA);
 /** Même numéro que dans sw.js, affiché dans Profil. */
-export const VERSION = '6';
+export const VERSION = '7';
 export { DATA };
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>
@@ -185,15 +186,17 @@ export const library = DATA.exercises, tutorial = name => DATA.tutorials[name], 
 export const lineFor = e => ({ name: e.name, sets: e.sets, reps: e.reps, kg: null });
 export const sessionText = s => joinLines(s.exercises.map(n => lineFor(library.find(e => e.name === n))));
 export function exercisesFor(zone, place) {
-  const list = library.filter(e => !['cardio', 'souplesse'].includes(e.muscle) && tutorial(e.name)?.main.includes(zone));
+  const list = library.filter(e => !['cardio', 'souplesse', 'echauffement'].includes(e.muscle) && tutorial(e.name)?.main.includes(zone));
   const gym = list.filter(e => tutorial(e.name).gymOnly), home = list.filter(e => !tutorial(e.name).gymOnly);
   return place === 'maison' ? home : [...gym, ...home];
 }
-export function suggestion(zones, place, ok = () => true) {
+/** `tour` : semaine en cours, pour ne pas proposer toujours les mêmes exercices. */
+export const tourner = (list, tour) => { const k = list.length > 3 ? tour * 2 : 0; return [...list.slice(k), ...list.slice(0, k)]; };
+export function suggestion(zones, place, ok = () => true, tour = 0) {
   const per = zones.length === 1 ? 4 : zones.length < 4 ? 2 : 1, picked = [];
   for (const z of zones) {
     const already = picked.filter(e => tutorial(e.name).main.includes(z)).length;
-    picked.push(...exercisesFor(z, place).filter(e => !picked.includes(e) && ok(e.name, place)).slice(0, Math.max(0, per - already)));
+    picked.push(...tourner(exercisesFor(z, place).filter(e => ok(e.name, place)), tour).filter(e => !picked.includes(e)).slice(0, Math.max(0, per - already)));
   }
   return picked;
 }
