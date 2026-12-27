@@ -18,10 +18,10 @@ export function salut(name) {
   return name ? `${mot}, ${name}` : mot;
 }
 /** Phrase de la semaine, selon ce qui est prévu et fait. */
-export function motSemaine(done, planned) {
-  const left = planned - done;
-  if (!planned) return 'Ta semaine est libre. Cale une première séance, même courte.';
-  if (left <= 0) return done > 1 ? `${done} séances prévues, ${done} faites. Semaine bouclée !` : 'Ta séance de la semaine est faite. Bravo !';
-  if (!done) return planned > 1 ? `${planned} séances au programme. La première lance tout.` : 'Une séance au programme. Elle t’attend.';
-  return `${done} sur ${planned}. ${left > 1 ? `Encore ${left}` : 'Plus qu’une'}, tu y es presque.`;
+export function motSemaine(done, planned, reste, prochaine) {
+  if (!planned) return prochaine ? `Rien cette semaine. Ta prochaine séance, c’est ${prochaine}.` : 'Ta semaine est libre. Cale une première séance, même courte.';
+  if (done >= planned) return done > 1 ? `${done} séances prévues, ${done} faites. Semaine bouclée !` : 'Ta séance de la semaine est faite. Bravo !';
+  if (!reste) return done ? `${done} sur ${planned} cette semaine, c’est déjà ça.${prochaine ? ` La suite, c’est ${prochaine}.` : ''}` : `Semaine calme.${prochaine ? ` On repart ${prochaine}.` : ' On repart quand tu veux.'}`;
+  if (!done) return reste > 1 ? `Encore ${reste} séances au programme. La première lance tout.` : 'Une séance au programme. Elle t’attend.';
+  return `${done} sur ${planned}. ${reste > 1 ? `Encore ${reste}` : 'Plus qu’une'}, tu y es presque.`;
 }

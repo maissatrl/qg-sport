@@ -1,9 +1,12 @@
 import { VERSION, Day, pos, plain, plural, activite, target } from './core.js';
 import { store, clean } from './store.js';
-import { openQuestions, butTitre, details } from './questions.js';
+import { ouvrirProgramme, actives } from './plan.js';
+import { adapter, openMateriel } from './pretes.js';
+import { materielTexte } from './niveau.js';
+import { openQuestions, butTitre, details, choisirKcal } from './questions.js';
 import { h, icon, btn, group, stepper, row, action, field, textRow, numRow, ask, toast } from './ui.js';
 
-async function backup() {
+export async function backup() {
   const name = `qg-sport-${Day.today}.json`, file = new File([JSON.stringify(store.data)], name, { type: 'application/json' });
   const done = () => { store.pref('sauvegarde', Day.today); toast('Sauvegarde prête.'); };
   if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
@@ -17,29 +20,38 @@ async function restore(file, redraw) {
   let data;
   try { data = clean(JSON.parse(await file.text())); } catch { return toast('Ce fichier n’est pas une sauvegarde QG Sport.'); }
   const count = `${data.workouts.length} séances planifiées, ${data.entries.length} aliments notés, ${data.weighIns.length} pesées.`;
-  if (!await ask('Remplacer tes données actuelles ?', [['oui', 'Remplacer', 'fort']], `Ce fichier contient ${count} Ce qui est ici aujourd’hui sera effacé.`)) return;
+  const vide = !store.prefs.bienvenue;
+  if (!await ask(vide ? 'Reprendre ces données ?' : 'Remplacer tes données actuelles ?', [['oui', vide ? 'Reprendre' : 'Remplacer', 'fort']], `Ce fichier contient ${count}${vide ? '' : ' Ce qui est ici aujourd’hui sera effacé.'}`)) return;
   store.replace(data); redraw(); toast('Tes données sont de retour.');
 }
 
+/** Bouton qui recharge un fichier de sauvegarde. */
+export function reprendreFichier(done, label) {
+  const pick = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f, done); } });
+  return h('div', { style: { 'text-align': 'center' } }, pick, btn(label, () => pick.click()));
+}
 export function profileView(redraw) {
   const p = store.data.profile, box = h('div');
   const set = (k, v) => { if (v == null) delete p[k]; else p[k] = v; store.save(); results(); };
   const results = () => {
     const t = target(store.profil), more = details(store.profil, t);
-    box.replaceChildren(...[t ? group('Mes repères', [t.need && row('Besoin estimé', `${t.need} kcal`), row('Objectif du jour', `${t.kcal} kcal`), t.protein > 0 && row('Protéines', `${t.protein} g`),
+    box.replaceChildren(...[t ? group('Mes repères', [t.need && row('Besoin estimé', `${t.need} kcal`), action('Calories par jour', () => choisirKcal(redraw), { value: `${t.kcal} kcal` }), t.protein > 0 && row('Protéines', `${t.protein} g`),
       t.note && h('p', { class: 'alerte' }, icon('warn'), t.note),
-      t.goalTooLow && !t.note && h('p', { class: 'alerte' }, icon('warn'), 'Ce poids objectif est sous la zone considérée comme saine. Parles-en à un médecin avant de le viser.')], 'Estimations générales. Un médecin ou un diététicien peut les adapter à ta situation.') : '', more || ''].filter(Boolean));
+      t.goalTooLow && !t.note && h('p', { class: 'alerte' }, icon('warn'), 'Ce poids objectif est sous la zone considérée comme saine. Parles-en à un médecin avant de le viser.')], 'Estimations générales. Un médecin ou un diététicien peut les adapter à ta situation.') : group('Mes repères', [action('Calories par jour', () => choisirKcal(redraw), { value: 'Choisir' })], 'Ajoute ton âge, ta taille et ton poids pour avoir une estimation.'), more || ''].filter(Boolean));
   };
   const number = (label, k, unit, whole) => numRow(label, p[k] != null ? plain(p[k]) : '', unit, v => { let n = pos(v); if (whole && n) n = Math.floor(n) || null; set(k, n); });
   const select = (label, k, options) => field(label, h('select', { onchange: e => set(k, k === 'activity' ? Number(e.target.value) : e.target.value) }, options.map(([v, t]) => h('option', { value: String(v), selected: v === p[k] }, t))));
   const pick = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f, redraw); } });
+  const poids = number('Poids actuel', 'weight', 'kg');
+  poids.addEventListener('change', () => { if (p.weight) store.poidsDonne(p.weight); });
   results();
   const last = store.prefs.sauvegarde;
   return h('div', null, h('h1', { style: { margin: '0 0 16px' } }, 'Mon profil'),
-    group('Mon objectif', [action(p.but ? butTitre(p.but) : 'Répondre aux questions', () => openQuestions(redraw), { ic: 'flame', value: p.but ? 'Modifier' : '' })], 'Il règle tes calories, tes protéines, tes plats et les séances conseillées.'),
-    group('Moi', [textRow('Prénom (option)', store.prefs.prenom, v => store.pref('prenom', v.trim()), { maxLength: 24, autocomplete: 'given-name' }), select('Sexe (pour la formule)', 'sex', [['female', 'Femme'], ['male', 'Homme']]), number('Âge', 'age', 'ans', true), number('Taille', 'height', 'cm'), number('Poids actuel', 'weight', 'kg'),
+    group('Mon objectif', [action(p.but ? butTitre(p.but) : 'Répondre aux questions', () => openQuestions(redraw), { ic: 'flame', value: p.but ? 'Modifier' : '' }), actives().length > 0 && action('Mon programme', () => ouvrirProgramme(), { ic: 'sport', value: plural(actives().length, 'séance') })], 'Il règle tes calories, tes protéines, tes plats et les séances conseillées.'),
+    group('Moi', [textRow('Prénom (option)', store.prefs.prenom, v => store.pref('prenom', v.trim()), { maxLength: 24, autocomplete: 'given-name' }), select('Sexe (pour la formule)', 'sex', [['female', 'Femme'], ['male', 'Homme']]), number('Âge', 'age', 'ans', true), number('Taille', 'height', 'cm'), poids, number('Poids objectif (option)', 'goal', 'kg'),
       p.actuel != null ? stepper(v => (v ? `${plural(v, 'séance')} par semaine en ce moment` : 'Pas de sport en ce moment'), p.actuel, { min: 0, max: 7 }, v => { p.actuel = v; set('activity', activite(v)); }) : select('Activité', 'activity', [[1.3, 'Peu d’activité'], [1.45, '2 à 3 séances'], [1.6, '4 séances ou plus']])]),
-    group('Réglages (option)', [number('Poids objectif', 'goal', 'kg'), number('Calories par jour', 'manualKcal', 'kcal', true)], 'Laisse les calories vides pour utiliser l’estimation.'), box,
+    group('Mon entraînement', [field('Niveau', h('select', { onchange: e => { const n = adapter(x => { x.debutant = e.target.value === 'oui'; }); toast(n ? `${plural(n, 'séance')} à jour dans ton planning.` : 'C’est noté.'); } }, [['', 'À préciser'], ['oui', 'Je débute'], ['non', 'J’ai l’habitude']].filter(([v]) => v || p.debutant == null).map(([v, t]) => h('option', { value: v, selected: v === (p.debutant == null ? '' : p.debutant ? 'oui' : 'non') }, t)))),
+      action('Matériel à la maison', () => openMateriel(redraw), { value: materielTexte() })], 'Ils changent les exercices proposés, jamais les séances que tu as modifiées.'), box,
     group('Mes données', [action('Sauvegarder dans un fichier', backup, { ic: 'share' }), action('Reprendre une sauvegarde', () => pick.click(), { ic: 'down' }), pick],
       `Tout reste sur cet appareil, sans compte. Si tu effaces le site ou l’icône, tes données partent avec : pense à sauvegarder de temps en temps.${last ? ` Dernière sauvegarde le ${Day.text(last)}.` : ''}`),
     group('Le site', [row('Version', VERSION), action('Chercher une mise à jour', async () => {

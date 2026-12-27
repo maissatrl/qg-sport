@@ -13,7 +13,7 @@ const RULES = {
   entries: x => s(x.id) && day(x.day) && [0, 1, 2, 3].includes(x.meal) && portion(x.portion),
   foods: x => s(x.id) && s(x.name) && n(x.kcal) && n(x.protein),
   favorites: x => s(x.id) && s(x.name) && Array.isArray(x.items) && x.items.every(portion),
-  workouts: x => s(x.id) && s(x.name) && day(x.day) && n(x.start, 0, 1439) && n(x.duration, 1, 1440) && Array.isArray(x.done) && x.done.every(day) && COLORS.includes(x.color) && s(x.exercises) && (x.fin == null || day(x.fin)),
+  workouts: x => s(x.id) && s(x.name) && day(x.day) && n(x.start, 0, 1439) && n(x.duration, 1, 1440) && Array.isArray(x.done) && x.done.every(day) && COLORS.includes(x.color) && s(x.exercises) && (x.fin == null || day(x.fin)) && (x.skipped == null || (Array.isArray(x.skipped) && x.skipped.every(day))),
   bubbles: x => s(x.id) && s(x.name) && n(x.duration, 1, 1440) && COLORS.includes(x.color) && s(x.exercises),
   logs: x => s(x.workout) && day(x.day) && s(x.name) && s(x.exercises),
   weighIns: x => day(x.day) && n(x.kg, 0.1),
@@ -38,6 +38,9 @@ export function clean(raw) {
   if (['perdre', 'recomp', 'muscle', 'masse', 'forme'].includes(but)) d.profile.but = but;
   // seances : rythme visé ; actuel : rythme de départ ; niveau : rythme du programme en cours, depuis le jour « palier ».
   for (const [k, low] of [['seances', 1], ['actuel', 0], ['niveau', 1]]) if (Number.isInteger(p[k]) && n(p[k], low, 7)) d.profile[k] = p[k];
+  if (typeof p.debutant === 'boolean') d.profile.debutant = p.debutant;
+  if (Array.isArray(p.materiel)) d.profile.materiel = ['halteres', 'elastique', 'corde'].filter(k => p.materiel.includes(k));
+  if (p.perso === true) d.profile.perso = true;
   if (day(p.palier)) d.profile.palier = p.palier;
   if (['maison', 'salle', 'deux'].includes(p.lieux)) d.profile.lieux = p.lieux;
   if (Array.isArray(sans)) d.sans = SANS.map(x => x[0]).filter(k => sans.includes(k));
@@ -53,13 +56,13 @@ export function clean(raw) {
 
 const listeners = new Set();
 export const store = {
-  data: empty(), prefs: { lieu: 'maison', repos: 60, semaine: true, corps: '', prenom: '', objectif: 3, bienvenue: false },
+  data: empty(), prefs: { lieu: 'maison', repos: 60, semaine: true, prenom: '', objectif: 3, bienvenue: false },
   problem: null,
   load() {
     let text = null;
     try { text = localStorage.getItem(KEY); Object.assign(this.prefs, JSON.parse(localStorage.getItem(PREFS) || '{}')); } catch { this.problem = 'Le navigateur bloque l’enregistrement. Quitte la navigation privée pour garder tes données.'; }
     if (!text) return;
-    try { this.data = clean(JSON.parse(text)); } catch {
+    try { this.data = clean(JSON.parse(text)); if (!this.prefs.poidsSuivi && this.data.profile.weight) this.suivrePoids(); this.pref('poidsSuivi', true); } catch {
       // On met les données illisibles de côté au lieu de les écraser.
       try { localStorage.setItem(`${KEY}-illisible-${Date.now()}`, text); } catch { /* plus de place */ }
       this.problem = 'Tes données n’ont pas pu être lues. Une copie a été conservée.';
@@ -78,7 +81,7 @@ export const store = {
   get rythme() { return Math.min(7, Math.max(this.data.profile.actuel ?? 0, Math.floor(this.faites / 2))); },
   /** Profil pour les calculs : l'activité suit le rythme réel, pas celui qu'on vise. */
   get profil() { const p = this.data.profile; return p.actuel == null ? p : { ...p, activity: activite(this.rythme) }; },
-  get sex() { return this.prefs.corps || this.data.profile.sex; },
+  get sex() { return this.data.profile.sex; },
 
   put(list, item) { const i = this.data[list].findIndex(x => x.id === item.id); if (i < 0) this.data[list].push(item); else this.data[list][i] = item; this.save(); },
   drop(list, id) { this.data[list] = this.data[list].filter(x => x.id !== id); this.save(); },
@@ -91,9 +94,33 @@ export const store = {
   get foods() { return [...this.data.foods, ...builtIn].sort((a, b) => a.name.localeCompare(b.name, 'fr')); },
 
   // Sport
-  workouts(d) { return this.data.workouts.filter(w => (w.weekly ? d >= w.day && !(w.fin && d >= w.fin) && Day.weekday(d) === Day.weekday(w.day) : d === w.day)).sort((a, b) => a.start - b.start); },
+  workouts(d) { return this.data.workouts.filter(w => (w.weekly ? d >= w.day && !(w.fin && d >= w.fin) && Day.weekday(d) === Day.weekday(w.day) && !w.skipped?.includes(d) : d === w.day)).sort((a, b) => a.start - b.start); },
+  /** Déplace la séance du jour `from`. Répétée : seulement cette fois, ou (`all`) cette semaine et les suivantes. Le passé ne bouge pas. */
+  moveWorkout(w, from, to, start, all = false) {
+    const list = this.data.workouts, gap = d => Day.shift(d, Math.round((Date.parse(to) - Date.parse(from)) / 864e5));
+    const logs = (id, test) => { for (const l of this.data.logs) if (l.workout === w.id && test(l.day)) Object.assign(l, { workout: id, day: gap(l.day) }); };
+    if (w.plan) this.data.profile.perso = true;
+    if (!w.weekly || (all && from === w.day)) {
+      logs(w.id, () => true);
+      Object.assign(w, { day: to, start, done: w.done.map(gap) });
+      if (w.skipped) w.skipped = w.skipped.map(gap);
+    } else if (all) {
+      const next = { ...structuredClone(w), id: uid(), day: to, start, done: w.done.filter(d => d >= from).map(gap), skipped: (w.skipped || []).filter(d => d >= from).map(gap) };
+      logs(next.id, d => d >= from);
+      w.done = w.done.filter(d => d < from); w.fin = from; list.push(next);
+    } else {
+      const once = { ...structuredClone(w), id: uid(), day: to, start, weekly: false, plan: false, done: w.done.includes(from) ? [to] : [] };
+      delete once.skipped; delete once.fin;
+      logs(once.id, d => d === from);
+      w.done = w.done.filter(d => d !== from); w.skipped = [...(w.skipped || []), from]; list.push(once);
+    }
+    this.save();
+  },
   busy(d) { return busyOn(this.data.commitments, d); },
-  occupied(d, except) { return [...this.busy(d).map(b => [b.start, b.end]), ...this.workouts(d).filter(w => (except instanceof Set ? !except.has(w.id) : w.id !== except)).map(w => [w.start, w.start + w.duration])]; },
+  /** Heure préférée, et temps à laisser libre avant et après le travail ou les cours. */
+  get heure() { return this.prefs.heure ?? 1080; },
+  get trajet() { return this.prefs.trajet ?? 30; },
+  occupied(d, except) { const t = this.trajet; return [...this.busy(d).map(b => [Math.max(0, b.start - t), Math.min(1440, b.end + t)]), ...this.workouts(d).filter(w => (except instanceof Set ? !except.has(w.id) : w.id !== except)).map(w => [w.start, w.start + w.duration])]; },
   setLog(log, workout, d) { this.data.logs = this.data.logs.filter(l => !(l.workout === workout && l.day === d)); if (log) this.data.logs.push(log); },
   lastLog(name, before) { return this.data.logs.filter(l => l.name === name && l.day < before).sort((a, b) => (a.day < b.day ? 1 : -1))[0]; },
   exercise(name) { return [...this.data.exercises, ...library].find(e => e.name === name); },
@@ -143,7 +170,12 @@ export const store = {
   },
 
   // Poids
-  weigh(w) { this.data.weighIns = [...this.data.weighIns.filter(x => x.day !== w.day), w].sort((a, b) => (a.day < b.day ? -1 : 1)); this.save(); },
+  weigh(w) { this.data.weighIns = [...this.data.weighIns.filter(x => x.day !== w.day), w].sort((a, b) => (a.day < b.day ? -1 : 1)); this.suivrePoids(); this.save(); },
+  unweigh(d) { this.data.weighIns = this.data.weighIns.filter(x => x.day !== d); this.suivrePoids(); this.save(); },
+  /** Le profil suit la pesée la plus récente : les calories restent justes. */
+  suivrePoids() { const last = this.data.weighIns.at(-1); if (last) this.data.profile.weight = last.kg; },
+  /** Poids donné dans le profil ou les questions : il devient la pesée du jour, s'il a changé. */
+  poidsDonne(kg) { if (kg >= 25 && kg <= 300 && this.data.weighIns.at(-1)?.kg !== kg) this.weigh({ ...this.data.weighIns.find(x => x.day === Day.today), day: Day.today, kg }); },
   trend(d) { const a = Day.shift(d, -6), list = this.data.weighIns.filter(w => w.day >= a && w.day <= d); return list.reduce((t, w) => t + w.kg, 0) / Math.max(1, list.length); },
   summary(d) {
     const week = Day.week(d), eaten = this.data.entries.filter(e => week.includes(e.day)), days = new Set(eaten.map(e => e.day)).size, w = this.data.weighIns;

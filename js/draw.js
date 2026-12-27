@@ -130,6 +130,8 @@ export function bodySVG(sex, back, strong = [], light = []) {
     + `<clipPath id="${id}"><rect x="-30" y="0" width="60" height="${back ? (sex === 'female' ? 48 : 42) : 23}"/></clipPath><ellipse cx="0" cy="31.5" rx="16.7" ry="22.7" fill="${C.hair}" clip-path="url(#${id})"/>`
     + (back ? p.back : p.front).map(s => s.d.map(d => path(d, strong.includes(s.zone) ? C.strong : light.includes(s.zone) ? C.light : C.muscle)).join('')).join('') + '</svg>';
 }
+/** Un muscle se voit-il de ce côté du corps ? */
+export const visible = (zone, back) => (back ? DATA.body.back : DATA.body.front).some(([z]) => z === zone);
 let probe;
 /** Muscle touché, avec une tolérance autour des petites zones. */
 export function zoneAt(x, y, back, sex) {

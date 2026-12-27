@@ -3,7 +3,7 @@ import DATA from './data.js';
 import ajouter from './doux.js';
 ajouter(DATA);
 /** Même numéro que dans sw.js, affiché dans Profil. */
-export const VERSION = '5';
+export const VERSION = '6';
 export { DATA };
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>
@@ -62,6 +62,7 @@ export function target(p) {
     else if (p.but === 'perdre' && hasGoal && p.goal >= p.weight) note = 'Ton poids objectif n’est pas plus bas que ton poids actuel, donc je ne baisse pas les calories.';
     else delta = { perdre: -300, recomp: -150, muscle: 200, masse: 400 }[p.but] ?? 0;
   }
+  if (manual !== null && manual < basal) note = 'C’est moins que ce que ton corps dépense au repos. Parles-en à un médecin avant de descendre si bas.';
   return { kcal: manual ?? Math.round(Math.max(basal, need + delta) / 10) * 10, protein: Math.round(weight * perKilo), need: Math.round(need), goalTooLow: goalTooLow && (!p.but || p.but === 'perdre'), note };
 }
 
@@ -77,7 +78,7 @@ export function macros(t) {
 export const imc = p => (p.age >= 18 && p.height > 0 && p.weight > 0 ? p.weight / (p.height / 100) ** 2 : null);
 
 // Horaires et créneaux libres
-export const KINDS = { travail: 'Travail', cours: 'Cours', autre: 'Occupé' };
+export const KINDS = { travail: 'Travail', cours: 'Cours', autre: 'Pas libre' };
 export const commitmentTitle = c => (c.name || '').trim() || KINDS[c.kind];
 function commitmentOccurs(c, day) {
   if (!c.weekdays.includes(Day.weekday(day)) || (c.skipped || []).includes(day)) return false;
@@ -112,10 +113,10 @@ export function proposals(busy, duration, earliest = 360, latest = 1320, margin 
   });
 }
 export const overlaps = (a, b, c, d) => a < d && c < b;
-export function bestStart(busy, duration, wanted = 1080) {
+export function bestStart(busy, duration, wanted = 1080, margin = 30) {
   if (!busy.some(([a, b]) => b > a && overlaps(a, b, wanted, wanted + duration))) return wanted;
   let best = null;
-  for (const p of proposals(busy, duration)) if (best === null || Math.abs(p - wanted) < Math.abs(best - wanted)) best = p;
+  for (const p of proposals(busy, duration, 360, 1320, margin)) if (best === null || Math.abs(p - wanted) < Math.abs(best - wanted)) best = p;
   return best ?? wanted;
 }
 
@@ -145,6 +146,13 @@ export class Run {
     this.skipped = new Set();
     this.index = 0;
     this.finished = !this.lines.length;
+  }
+  /** Reprend un déroulé gardé en mémoire. */
+  static reprise({ lines, done, skipped, index }) {
+    const r = new Run('');
+    Object.assign(r, { lines, done, skipped: new Set(skipped), index });
+    r.finished = lines.every((_, i) => r.complete(i) || r.skipped.has(i));
+    return r;
   }
   total(i) { return Math.max(1, this.lines[i].sets ?? 1); }
   complete(i) { return this.done[i] >= this.total(i); }
@@ -181,11 +189,11 @@ export function exercisesFor(zone, place) {
   const gym = list.filter(e => tutorial(e.name).gymOnly), home = list.filter(e => !tutorial(e.name).gymOnly);
   return place === 'maison' ? home : [...gym, ...home];
 }
-export function suggestion(zones, place) {
+export function suggestion(zones, place, ok = () => true) {
   const per = zones.length === 1 ? 4 : zones.length < 4 ? 2 : 1, picked = [];
   for (const z of zones) {
     const already = picked.filter(e => tutorial(e.name).main.includes(z)).length;
-    picked.push(...exercisesFor(z, place).filter(e => !picked.includes(e)).slice(0, Math.max(0, per - already)));
+    picked.push(...exercisesFor(z, place).filter(e => !picked.includes(e) && ok(e.name, place)).slice(0, Math.max(0, per - already)));
   }
   return picked;
 }

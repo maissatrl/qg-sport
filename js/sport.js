@@ -1,10 +1,11 @@
-import { DATA, Day, uid, clock, plural, lengthText, commitmentTitle, KINDS, proposals, bestStart, overlaps, parseLines, joinLines, lineFor, detail, num, plain,
-  MUSCLES, ZONES, zoneTitle, library, tutorial, motionOf, sessionText, exercisesFor, suggestion, nowMinutes } from './core.js';
+import { Day, uid, clock, plural, lengthText, commitmentTitle, proposals, bestStart, overlaps, parseLines, joinLines, lineFor, detail, num, plain,
+  MUSCLES, ZONES, zoneTitle, library, tutorial, motionOf, exercisesFor, suggestion, nowMinutes } from './core.js';
 import { store } from './store.js';
 import { h, icon, btn, iconBtn, chip, chips, group, row, action, field, textRow, numRow, timeRow, toggle, seg, stepper, sheet, ask, toast } from './ui.js';
-import { motionFigure, bodySVG, zoneAt } from './draw.js';
-import { train } from './player.js';
-import { programme, autreLieu } from './questions.js';
+import { motionFigure, bodySVG, visible, zoneAt } from './draw.js';
+import { train, enCours, oublier } from './player.js';
+import { openLibrary, basculer, FAMILLES, prete, parties, minutes as compter } from './pretes.js';
+import { faisable, convient, ligne } from './niveau.js';
 
 const COLORS = [['rose', 'Corail'], ['lilac', 'Violet'], ['mint', 'Vert'], ['peach', 'Orange'], ['sky', 'Bleu'], ['yellow', 'Jaune']];
 const PLACES = [['maison', 'Sport à la maison'], ['salle', 'Salle de sport']];
@@ -36,7 +37,7 @@ function pickRow(e, on, toggleIt) {
 }
 const muscleChips = (value, set) => chips(chip('Tous', !value, () => set(null)), MUSCLES.map(([k, t]) => chip(t, value === k, () => set(k))));
 
-function exercisePicker(place, add) {
+export function exercisePicker(place, add) {
   let search = '', muscle = null;
   const picked = [];
   sheet(api => {
@@ -73,7 +74,7 @@ function newExercise(name, muscle, save) {
     };
   });
 }
-function lineEditor(lines, i, change) {
+export function lineEditor(lines, i, change) {
   const l = { ...lines[i] };
   let kg = l.kg != null ? plain(l.kg) : '';
   const commit = () => {
@@ -98,76 +99,81 @@ function lineEditor(lines, i, change) {
 function exerciseRows(draft, redraw) {
   const lines = parseLines(draft.exercises), change = list => { draft.exercises = joinLines(list); redraw(); };
   return [lines.map((l, i) => action(l.name, () => lineEditor(lines, i, change), { value: detail(l) })),
-    action('Ajouter des exercices', () => exercisePicker(draft.place, added => change([...lines, ...added.map(lineFor)])), { ic: 'plus' })];
+    action('Ajouter des exercices', () => exercisePicker(draft.place, added => change([...lines, ...added.map(ligne)])), { ic: 'plus' })];
 }
 const colorRow = (draft, redraw) => h('div', { class: 'rang' }, h('span', { class: 'nom' }, 'Couleur'), h('span', { class: 'couleurs' }, COLORS.map(([k, t]) =>
   h('button', { type: 'button', 'aria-label': t, 'aria-pressed': String(k === draft.color), style: { '--c': `var(--${k})` }, onclick: () => { draft.color = k; redraw(); } }, k === draft.color && icon('check')))));
-const placeRow = (draft, redraw) => h('div', { class: 'rang' }, h('div', { style: { flex: 1 } }, seg('Type de séance', PLACES, draft.place || store.prefs.lieu, v => { if (autreLieu(draft, v)) toast(v === 'salle' ? 'J’ai mis la version en salle.' : 'J’ai mis la version maison.'); draft.place = v; store.pref('lieu', v); redraw(); })));
+const placeRow = (draft, redraw) => h('div', { class: 'rang' }, h('div', { style: { flex: 1 } }, seg('Type de séance', PLACES, draft.place || store.prefs.lieu, v => { if (basculer(draft, v)) toast(v === 'salle' ? 'J’ai mis la version en salle.' : 'J’ai mis la version maison.'); draft.place = v; store.pref('lieu', v); redraw(); })));
 
 // ——— Séances prêtes et corps ———
-const conseils = vue => { const p = store.data.profile; return programme(p.but, p.niveau || p.seances || 3, p.lieux === 'deux' ? 'deux' : vue).filter(s => vue === 'deux' || s.place === vue); };
-export function openLibrary(choose) {
-  let muscle = null;
-  sheet(api => {
-    const vue = store.prefs.vue || (store.data.profile.lieux === 'deux' ? 'deux' : store.prefs.lieu), place = vue === 'deux' ? store.prefs.lieu : vue, ici = s => vue === 'deux' || s.place === vue, take = b => { api.close(); choose(b); };
-    const one = (s, text) => h('button', { type: 'button', class: 'seance', style: { '--c': `var(--${s.color})` }, onclick: () => take({ name: s.name, duration: s.duration, color: s.color, exercises: text, place: s.place || place }) },
-      h('span', null, h('span', { class: 'tete' }, h('b', null, s.name), h('span', { class: 'dim' }, `${s.duration} min`)), h('small', null, vue === 'deux' && s.place && h('b', { class: 'accent' }, s.place === 'salle' ? 'Salle. ' : 'Maison. '), names(text) || 'Sans exercice')));
-    const mine = store.data.bubbles.filter(b => (!b.place || ici(b)) && (!muscle || parseLines(b.exercises).some(l => store.exercise(l.name)?.muscle === muscle)));
-    return {
-      title: 'Choisir une séance',
-      body: [h('div', { class: 'pile', style: { 'margin-bottom': '20px' } }, seg('Lieu', [['maison', 'Maison'], ['salle', 'Salle'], ['deux', 'Les deux']], vue, v => { store.pref('vue', v); if (v !== 'deux') store.pref('lieu', v); api.redraw(); }), muscleChips(muscle, v => { muscle = v; api.redraw(); })),
-        !muscle && store.data.profile.but && conseils(vue).length > 0 && group('Conseillées pour toi', conseils(vue).filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).map(s => one(s, s.exercises))),
-        mine.length > 0 && group('Mes séances', mine.map(b => one(b, b.exercises))),
-        group('Toutes prêtes', DATA.sessions.filter((s, i, all) => ici(s) && (vue !== 'deux' || all.findIndex(x => x.name === s.name) === i) && (!muscle || s.muscles.includes(muscle))).map(s => one(s, sessionText(s))), 'Tu pourras tout modifier. Commence léger, et arrête un exercice s’il fait mal.')],
-    };
-  });
+const exosPour = (z, place) => exercisesFor(z, place).filter(e => faisable(e.name, place)).sort((a, b) => convient(b.name, place) - convient(a.name, place));
+/** La séance prête qui couvre tous les muscles choisis, la plus ciblée d'abord. */
+export function famillePour(zones, place) {
+  const part = f => { const m = parties(f, place).milieu.map(l => tutorial(l.name)?.main ?? []); return zones.every(z => m.some(x => x.includes(z))) ? m.filter(x => x.some(z => zones.includes(z))).length / m.length : 0; };
+  return FAMILLES.filter(f => ['haut', 'bas', 'corps', 'abdos'].includes(f.id)).map(f => [f, part(f)]).filter(x => x[1]).sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+/** Étirements de fin qui correspondent aux muscles travaillés. */
+const ETIRE = [['Étirement des hanches', ['fessiers', 'quadriceps']], ['Étirement arrière des cuisses', ['ischios', 'adducteurs']], ['Étirement des mollets', ['mollets']], ['Dos rond, dos creux', ['abdos', 'obliques', 'lombaires']],
+  ['Posture de l’enfant', ['pectoraux', 'dorsaux', 'trapezes', 'epaules', 'biceps', 'triceps', 'avantBras']]];
+const etirer = zones => ETIRE.filter(([, z]) => z.some(x => zones.includes(x))).slice(0, 3).map(([n]) => ({ ...ligne(n), sets: 1 }));
+/** Version courte : un exercice par muscle à tour de rôle, trois au minimum quand il y en a assez. */
+export function rapide(zones, place) {
+  const out = [], lists = zones.map(z => exosPour(z, place).filter(e => convient(e.name, place))), size = Math.max(3, Math.min(6, zones.length));
+  for (let i = 0; out.length < size && lists.some(l => l[i]); i++) for (const l of lists) if (l[i] && !out.includes(l[i]) && out.length < size) out.push(l[i]);
+  return out;
 }
 export function openBody(choose) {
-  let zones = [], picked = [], warm = true;
+  let zones = [], picked = [], warm = true, back = false;
   sheet(api => {
-    const place = store.prefs.lieu, sex = store.sex, refill = () => { picked = suggestion(zones, store.prefs.lieu); api.redraw(); };
+    const place = store.prefs.lieu, refill = () => { picked = suggestion(zones, store.prefs.lieu, convient); api.redraw(); };
     const flip = z => { zones = zones.includes(z) ? zones.filter(x => x !== z) : [...zones, z]; navigator.vibrate?.(8); refill(); };
-    const figure = back => h('div', { 'aria-hidden': 'true' }, h('div', { svg: bodySVG(sex, back, zones), onclick: e => {
+    // Les deux personnages partagent la même sélection.
+    const figure = sex => h('div', { 'aria-hidden': 'true' }, h('div', { svg: bodySVG(sex, back, zones), onclick: e => {
       const svg = e.currentTarget.firstElementChild, p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()), z = zoneAt(p.x, p.y, back, sex);
       if (z) flip(z);
-    } }), h('small', { class: 'dim' }, back ? 'Dos' : 'Face'));
+    } }));
+    const every = [...new Set(zones.flatMap(z => exosPour(z, place)))], tous = every.length > 0 && every.every(e => picked.includes(e));
+    const faire = list => {
+      const first = { ...ligne(place === 'maison' ? 'Marche sur place rapide' : 'Vélo'), sets: 1, reps: '5 min' }, all = [...(warm ? [first] : []), ...list.map(ligne), ...(warm ? etirer(zones) : [])];
+      return { name: zones.slice(0, 3).map(zoneTitle).join(', '), duration: Math.max(15, Math.ceil((compter(all) - 5) / 15) * 15), color: 'sky', exercises: joinLines(all), place };
+    };
+    const prendre = b => { api.close(); choose(b); }, minutes = faire(picked).duration, courte = rapide(zones, place), complete = suggestion(zones, place, convient), famille = famillePour(zones, place);
+    const ligneSeance = (title, b) => h('button', { type: 'button', class: 'seance', style: { '--c': `var(--${b.color})` }, onclick: () => prendre(b) },
+      h('span', null, h('span', { class: 'tete' }, h('b', null, title), h('span', { class: 'dim' }, lengthText(b.duration))), h('small', null, names(b.exercises))));
     return {
       title: 'Choisir mes muscles',
       body: [h('div', { class: 'pile' },
-        h('div', { class: 'deux' }, seg('Corps', [['female', 'Femme'], ['male', 'Homme']], sex, v => { store.pref('corps', v); api.redraw(); }), seg('Lieu', [['maison', 'Maison'], ['salle', 'Salle']], place, v => { store.pref('lieu', v); refill(); })),
-        h('div', { class: 'corps-dessin' }, figure(false), figure(true)),
-        chips(ZONES.map(([k, t]) => chip(t, zones.includes(k), () => flip(k)))),
+        h('div', { class: 'deux' }, seg('Côté du corps', [[false, 'Face'], [true, 'Dos']], back, v => { back = v; api.redraw(); }), seg('Lieu', [['maison', 'Maison'], ['salle', 'Salle']], place, v => { store.pref('lieu', v); refill(); })),
+        h('div', { class: 'corps-dessin' }, figure('female'), figure('male')),
+        chips(ZONES.map(([k, t]) => chip(t, zones.includes(k), () => { if (!zones.includes(k) && !visible(k, back)) back = !back; flip(k); }))),
         !zones.length && h('p', { class: 'dim', style: { 'text-align': 'center', padding: '14px' } }, 'Touche ce que tu veux travailler. Je m’occupe des exercices.')),
-      zones.length > 0 && h('div', { style: { 'margin-top': '20px' } }, zones.map(z => group(zoneTitle(z), exercisesFor(z, place).map(e => pickRow(e, picked.includes(e), () => { picked = picked.includes(e) ? picked.filter(x => x !== e) : [...picked, e]; api.redraw(); })))),
-        group(null, [toggle('Commencer par un échauffement', warm, v => { warm = v; })]))],
-      foot: picked.length > 0 && btn(`Créer la séance, ${plural(picked.length, 'exercice')}`, () => {
-        const home = place === 'maison', first = library.find(e => e.name === (home ? 'Marche sur place rapide' : 'Vélo')), all = [...(warm ? [first] : []), ...picked];
-        const minutes = (warm ? (home ? 5 : 15) : 0) + picked.reduce((t, e) => t + e.sets * 2 + 1, 0);
-        api.close();
-        choose({ name: zones.slice(0, 3).map(zoneTitle).join(', '), duration: Math.max(15, Math.ceil(minutes / 15) * 15), color: 'sky', exercises: joinLines(all.map(lineFor)), place });
-      }, { cls: 'principal' }),
+      zones.length > 0 && h('div', { style: { 'margin-top': '20px' } },
+        !every.length && h('p', { class: 'carte dim' }, 'Je n’ai pas d’exercice pour ça à la maison avec ton matériel. Essaie « Salle », ou change ton matériel dans les séances prêtes.'),
+        (complete.length > 1 || famille) && group('Séances toutes faites', [courte.length < complete.length && ligneSeance('Rapide', faire(courte)), complete.length > 1 && ligneSeance('Complète', faire(complete)), famille && ligneSeance(famille.nom, prete(famille, place))], 'Touche une séance pour la prendre telle quelle.'),
+        every.length > 0 && h('div', { class: 'tete-choix' }, h('h2', null, 'Ou choisis tes exercices'), btn(tous ? 'Tout retirer' : 'Tout sélectionner', () => { picked = tous ? [] : [...every]; api.redraw(); }, { cls: 'doux' })),
+        zones.map(z => exosPour(z, place).length > 0 && group(zoneTitle(z), exosPour(z, place).map(e => pickRow(e, picked.includes(e), () => { picked = picked.includes(e) ? picked.filter(x => x !== e) : [...picked, e]; api.redraw(); })))),
+        every.length > 0 && group(null, [toggle('Échauffement et étirements', warm, v => { warm = v; api.redraw(); })], minutes > 90 && 'C’est une longue séance. Rien ne t’empêche de la couper en deux jours.'))],
+      foot: picked.length > 0 && btn(`Créer la séance, ${plural(picked.length, 'exercice')}, ${lengthText(minutes)}`, () => prendre(faire(picked)), { cls: 'principal' }),
     };
   });
 }
 /** Ouvre l'éditeur sur un créneau libre du jour, avec la séance choisie. */
 export function planSession(b, day = Day.today) {
-  const from = day === Day.today ? Math.ceil((nowMinutes() + 5) / 15) * 15 : 0, wanted = Math.max(1080, from);
-  let start = bestStart(store.occupied(day), b.duration, wanted);
+  const from = day === Day.today ? Math.ceil((nowMinutes() + 5) / 15) * 15 : 0, wanted = Math.max(store.heure, from);
+  let start = bestStart(store.occupied(day), b.duration, wanted, 0);
   if (start < from) start = Math.min(from, 1425);
   editWorkout(newWorkout(day, Math.min(start, 1425), b), day, true);
 }
-export function editBubble(b) {
+export function editBubble(b, done) {
   const isNew = !b, d = b ? structuredClone(b) : { id: uid(), name: '', duration: 60, color: 'sky', exercises: '', place: store.prefs.lieu };
   sheet(api => {
-    const ok = btn('Enregistrer', () => { d.name = d.name.trim(); store.put('bubbles', d); api.close(); toast('Séance gardée. Il ne reste qu’à la caler !'); }, { disabled: !d.name.trim() });
+    const ok = btn('Enregistrer', () => { d.name = d.name.trim(); store.put('bubbles', d); api.close(); done?.(d); toast('Séance gardée dans « Mes séances à moi ».'); }, { disabled: !d.name.trim() });
     return {
       title: isNew ? 'Créer ma séance' : 'Ma séance', left: btn('Annuler', () => api.close()), right: ok,
-      body: [!isNew && btn('Caler dans mon planning', () => { api.close(); const { id, ...rest } = structuredClone(d); placeSession(rest); }, { cls: 'principal', ic: 'sport' }),
-        h('div', { style: { height: isNew ? 0 : '18px' } }),
-        group(null, [placeRow(d, api.redraw), textRow('Nom', d.name, v => { d.name = v; ok.disabled = !v.trim(); }), stepper(v => `Durée : ${v} min`, d.duration, { min: 15, max: 600, step: 15 }, v => { d.duration = v; }), colorRow(d, api.redraw)],
-          isNew && 'Elle restera en haut de l’écran Sport, prête à être calée dans ta semaine.'),
+      body: [group(null, [placeRow(d, api.redraw), textRow('Nom', d.name, v => { d.name = v; ok.disabled = !v.trim(); }), stepper(v => `Durée : ${v} min`, d.duration, { min: 15, max: 600, step: 15 }, v => { d.duration = v; }), colorRow(d, api.redraw)],
+          isNew && 'Tu la retrouveras dans « Mes séances à moi ».'),
         group('Exercices', exerciseRows(d, api.redraw)),
-        !isNew && group(null, [action('Supprimer de mes séances', async () => { if (await ask(`Supprimer « ${d.name} » ?`, [['oui', 'Supprimer', 'doux rouge']])) { store.drop('bubbles', d.id); api.close(); } }, { cls: 'rouge' })])],
+        !isNew && group(null, [action('Supprimer de mes séances', async () => { if (await ask(`Supprimer « ${d.name} » ?`, [['oui', 'Supprimer', 'doux rouge']])) { store.drop('bubbles', d.id); api.close(); done?.(d); } }, { cls: 'rouge' })])],
     };
   });
 }
@@ -175,21 +181,11 @@ export function editBubble(b) {
 export function freeDays(duration, count = 7, sauf = null) {
   const today = Day.today, now = nowMinutes();
   return Array.from({ length: count }, (_, i) => Day.shift(today, i)).map(day => ({ day, busy: [...store.occupied(day, sauf), ...(day === today ? [[0, Math.min(1440, now + 10)]] : [])] })).map(({ day, busy }) => {
-    // L'heure la plus proche de 18 h d'abord dans le calcul, puis un début par trou de la journée.
-    const slots = proposals(busy, duration), best = slots.length ? bestStart(busy, duration) : null;
+    // L'heure la plus proche de celle préférée d'abord dans le calcul, puis un début par trou de la journée.
+    const slots = proposals(busy, duration, 360, 1320, 0), best = slots.length ? bestStart(busy, duration, store.heure, 0) : null;
     return { day, best, slots: best === null ? [] : [...slots.filter(s => Math.abs(s - best) >= duration), best].sort((a, b) => a - b) };
   });
 }
-export function placeSession(b) {
-  sheet(api => ({
-    title: `Caler « ${b.name} »`,
-    body: [h('p', { class: 'dim', style: { margin: '0 0 16px' } }, `Tes créneaux libres pour ${lengthText(b.duration)}, en évitant le travail et les cours.`),
-      freeDays(b.duration).map(({ day, slots }) => group(Day.long(day), [slots.length ? h('div', { style: { padding: '10px 0' } }, h('div', { class: 'puces', style: { margin: 0, padding: 0, 'flex-wrap': 'wrap' } }, slots.map(s => chip(`${clock(s)} – ${clock(s + b.duration)}`, false, () => {
-        store.saveWorkout(newWorkout(day, s, b), { from: day, day, isDone: false }); api.close(); toast(`Calée ${Day.relative(day)} à ${clock(s)}. À toi de jouer !`);
-      })))) : row('Journée pleine. Repos, ça compte aussi.')]))],
-  }));
-}
-
 // ——— Séance ———
 export function editWorkout(workout, day, isNew = false) {
   const original = isNew ? null : structuredClone(workout), d = structuredClone(workout), from = day;
@@ -197,13 +193,13 @@ export function editWorkout(workout, day, isNew = false) {
   let isDone = d.done.includes(day), kept = false;
   sheet(api => {
     const clash = store.busy(day).find(b => overlaps(b.start, b.end, d.start, d.start + d.duration));
-    const slots = store.busy(day).length ? proposals(store.occupied(day, d.id), d.duration) : null, end = Math.min(1439, d.start + d.duration), last = store.lastLog(d.name.trim() || 'Séance', day);
+    const slots = store.busy(day).length ? proposals(store.occupied(day, d.id), d.duration, 360, 1320, 0) : null, end = Math.min(1439, d.start + d.duration), last = store.lastLog(d.name.trim() || 'Séance', day);
     const save = () => store.saveWorkout(d, { original, from, day, isDone });
-    const apply = b => { Object.assign(d, { name: b.name, duration: b.duration, color: b.color, exercises: b.exercises, place: b.place }); if (store.busy(day).some(x => overlaps(x.start, x.end, d.start, d.start + d.duration))) d.start = bestStart(store.occupied(day, d.id), d.duration, d.start); api.redraw(); };
+    const apply = b => { Object.assign(d, { name: b.name, duration: b.duration, color: b.color, exercises: b.exercises, place: b.place }); if (store.busy(day).some(x => overlaps(x.start, x.end, d.start, d.start + d.duration))) d.start = bestStart(store.occupied(day, d.id), d.duration, d.start, 0); api.redraw(); };
     return {
       title: isNew ? 'Nouvelle séance' : 'Séance', left: btn('Annuler', () => api.close()),
       right: btn('Enregistrer', () => { save(); api.close(); toast(isDone ? 'C’est noté, bien joué !' : `Rendez-vous ${Day.relative(day)} à ${clock(d.start)}.`); }),
-      body: [parseLines(d.exercises).length > 0 && btn('Commencer la séance', () => train(d.name.trim() || 'Séance', d.exercises, run => { api.close(); record(d, original, from, run); }), { cls: 'principal', ic: 'play' }),
+      body: [parseLines(d.exercises).length > 0 && btn('Commencer la séance', () => lancer(d, original, from, () => api.close()), { cls: 'principal', ic: 'play' }),
         h('div', { style: { height: '18px' } }),
         isNew && group(null, [action('Choisir mes muscles sur le corps', () => openBody(apply), { ic: 'body' }), action('Choisir une séance prête', () => openLibrary(apply), { ic: 'list' })]),
         group(null, [placeRow(d, api.redraw), textRow('Nom (Séance par défaut)', d.name, v => { d.name = v; }),
@@ -223,25 +219,47 @@ export function editWorkout(workout, day, isNew = false) {
     };
   });
 }
+/** Lance le mode entraînement. La séance se garde toute seule à chaque série : voir `reprendre`. */
+export async function lancer(w, original, from, after) {
+  const e = enCours();
+  if (e) {
+    const v = await ask(`« ${e.titre} » n’est pas terminée`, [['reprendre', 'La reprendre', 'fort'], ['garder', 'L’enregistrer, puis commencer', 'doux'], ['jeter', 'La supprimer, puis commencer', 'doux rouge']]);
+    if (!v) return;
+    if (v === 'reprendre') return reprendre();
+    oublier();
+    if (v === 'garder') record(e.w, e.original, e.from, e.run, e.jour);
+  }
+  train(w.name.trim() || 'Séance', w.exercises, run => { after?.(); record(w, original, from, run); }, { w: structuredClone(w), original, from });
+}
+export function reprendre() {
+  const e = enCours();
+  if (e) train(e.titre, '', run => record(e.w, e.original, e.from, run, e.jour), { w: e.w, original: e.original, from: e.from }, e);
+}
+export async function terminer(redraw) {
+  const e = enCours(), v = e && await ask('On s’arrête là ?', [['garder', 'Enregistrer ce qui est fait', 'fort'], ['jeter', 'Supprimer', 'doux rouge']], 'Ce que tu as fait compte déjà.');
+  if (!v) return;
+  oublier();
+  if (v === 'garder') record(e.w, e.original, e.from, e.run, e.jour); else redraw();
+}
 /** Fin de l'entraînement : le plan garde les nouveaux poids, l'historique ce qui a vraiment été fait. */
-export function record(workout, original, from, run) {
+export function record(workout, original, from, run, jour = Day.today) {
   const d = { ...structuredClone(workout), exercises: run.planText };
-  store.saveWorkout(d, { original, from, day: d.weekly ? from : Day.today, isDone: true, doneText: run.doneText });
+  store.saveWorkout(d, { original, from, day: d.weekly ? from : jour, isDone: true, doneText: run.doneText });
   toast('Séance enregistrée. Fierté autorisée.');
 }
 
 // ——— Travail et cours ———
 export function editCommitment(c, day, done) {
-  const isNew = !c, d = c ? structuredClone(c) : { id: uid(), kind: 'travail', name: '', monday: Day.week(day)[0], weekdays: [Day.weekday(day)], weekly: true, start: 540, end: 1020, skipped: [] };
+  const isNew = !c, d = c ? { ...structuredClone(c), name: commitmentTitle(c) } : { id: uid(), kind: 'autre', name: '', monday: Day.week(day)[0], weekdays: [Day.weekday(day)], weekly: true, start: 540, end: 1020, skipped: [] };
   sheet(api => ({
     title: isNew ? 'Nouvel horaire' : 'Mon horaire', left: btn('Annuler', () => api.close()),
-    right: btn('Enregistrer', () => { store.put('commitments', d); api.close(); done?.(); toast('C’est noté. On cale le sport autour.'); }, { disabled: !d.weekdays.length || d.start === d.end }),
-    body: [group(null, [h('div', { class: 'rang' }, h('div', { style: { flex: 1 } }, seg('Type', Object.entries(KINDS), d.kind, v => { d.kind = v; api.redraw(); }))), textRow('Nom (option)', d.name, v => { d.name = v; })]),
+    right: btn('Enregistrer', () => { d.name = d.name.trim(); if (!d.name) d.kind = 'autre'; store.put('commitments', d); api.close(); done?.(); toast('C’est noté. On cale le sport autour.'); }, { disabled: !d.weekdays.length || d.start === d.end }),
+    body: [group('Pourquoi ?', [textRow('Boulot, cours, dentiste, enfants…', d.name, v => { d.name = v; }, { maxLength: 40, 'aria-label': 'Pourquoi ce moment est pris' })], 'Écris ce que tu veux, ou laisse vide.'),
       group(null, [timeRow('Début', d.start, v => { d.start = v; api.redraw(); }), timeRow('Fin', d.end, v => { d.end = v; api.redraw(); })], d.end < d.start ? `Se termine le lendemain à ${clock(d.end)}.` : d.end === d.start && 'Le début et la fin sont identiques.'),
       group('Jours', [h('div', { class: 'jours-choix' }, Day.week(d.monday).map((x, i) => h('button', { type: 'button', 'aria-label': Day.text(x, { weekday: 'long' }), 'aria-pressed': String(d.weekdays.includes(i)), onclick: () => { d.weekdays = d.weekdays.includes(i) ? d.weekdays.filter(y => y !== i) : [...d.weekdays, i].sort(); api.redraw(); } }, Day.letter(x)))),
         toggle('Toutes les semaines', d.weekly, v => { d.weekly = v; api.redraw(); })], d.weekly ? `À partir de la semaine du ${Day.text(d.monday)}.` : `Seulement la semaine du ${Day.text(d.monday)}. Pratique si tes horaires changent.`),
-      !isNew && group(null, [d.weekly && action(`Annuler seulement le ${Day.long(day)}`, () => { const saved = structuredClone(c); saved.skipped = [...(saved.skipped || []), day]; store.put('commitments', saved); api.close(); toast('Une journée de libre en plus !'); }),
-        action('Supprimer cet horaire', async () => { if (await ask('Supprimer cet horaire de toutes les semaines ?', [['oui', 'Supprimer', 'doux rouge']])) { store.drop('commitments', d.id); api.close(); } }, { cls: 'rouge' })])],
+      !isNew && group(null, [d.weekly && day && action(`Annuler seulement le ${Day.long(day)}`, () => { const saved = structuredClone(c); saved.skipped = [...(saved.skipped || []), day]; store.put('commitments', saved); api.close(); toast('Une journée de libre en plus !'); }),
+        action('Supprimer cet horaire', async () => { if (await ask('Supprimer cet horaire de toutes les semaines ?', [['oui', 'Supprimer', 'doux rouge']])) { store.drop('commitments', d.id); api.close(); done?.(); } }, { cls: 'rouge' })])],
   }));
 }
 
@@ -266,7 +284,7 @@ export function sportView(redraw) {
   const week = store.prefs.semaine, days = week ? Day.week(shown) : [shown], H = week ? 40 : 58, today = Day.today;
   const go = n => { shown = Day.shift(shown, n); redraw(); };
   const column = d => {
-    const col = h('div', { class: 'colonne', onclick: e => {
+    const col = h('div', { class: 'colonne', 'data-jour': d, onclick: e => {
       if (e.target !== col) return;
       const start = Math.min(1410, Math.max(0, Math.floor((e.clientY - col.getBoundingClientRect().top) / H * 2) * 30));
       editWorkout(newWorkout(d, start), d, true);
@@ -281,17 +299,17 @@ export function sportView(redraw) {
       const el = place(h('button', { type: 'button', class: `bloc${done ? ' fait' : ''}`, 'aria-label': `${w.name}, ${hours}${done ? ', faite' : ''}${clash ? ', en même temps que tes horaires' : ''}`, onclick: () => { if (!el.moved) editWorkout(w, d); } },
         (done ? '✓ ' : '') + (clash && !week ? '⚠︎ ' : '') + w.name, !week && h('small', null, hours)), w.start, w.duration);
       el.style.setProperty('--c', `var(--${w.color})`); el.style.left = `${lane / n * 100}%`; el.style.width = `${100 / n}%`;
-      if (!week) draggable(el, w, H, redraw);
+      draggable(el, w, d, H, redraw);
       col.append(el);
     }
     if (d === today) col.append(h('div', { class: 'maintenant', style: { top: `${nowMinutes() / 60 * H}px` } }));
     return col;
   };
-  const grid = h('div', { class: 'grille' + (week ? '' : ' vue-jour'), onscroll: () => { scroll = grid.scrollTop / H; } },
+  const grid = h('div', { class: 'grille' + (week ? '' : ' vue-jour') + (days.includes(today) ? '' : ' loin'), onscroll: () => { scroll = grid.scrollTop / H; } },
     h('div', { class: 'heures', style: { '--h': `${H}px`, '--n': String(days.length) } }, h('div', { class: 'gout', 'aria-hidden': 'true' }, Array.from({ length: 23 }, (_, i) => h('span', { style: { top: `${(i + 1) * H}px` } }, `${i + 1} h`))), days.map(column)));
   requestAnimationFrame(() => { grid.scrollTop = (scroll ?? (week ? 6 : Math.max(0, Math.min(17, (store.workouts(shown)[0]?.start ?? 480) / 60 - 1)))) * H; });
   const add = async () => {
-    const v = await ask('Ajouter à mon planning', [['sport', 'Séance de sport', 'fort'], ['travail', 'Travail ou cours']]);
+    const v = await ask('Ajouter à mon planning', [['sport', 'Séance de sport', 'fort'], ['travail', 'Un moment où je ne suis pas libre']]);
     const d = days.includes(today) ? today : days[0];
     if (v === 'sport') planSession({ name: '', duration: 60, exercises: '' }, d);
     if (v === 'travail') editCommitment(null, d);
@@ -300,25 +318,61 @@ export function sportView(redraw) {
   return h('div', { class: 'pile', style: { gap: '10px' } },
     h('div', { class: 'titre', style: { margin: 0 } }, h('h1', null, 'Mon planning'), iconBtn('plus', 'Ajouter', add, 'vert')),
     seg('Affichage', [[false, 'Jour'], [true, 'Semaine']], week, v => { store.pref('semaine', v); scroll = null; redraw(); }),
-    chips(btn('Mes muscles', () => openBody(b => planSession(b, days.includes(today) ? today : days[0])), { cls: 'fort', ic: 'body' }), btn('Séances prêtes', () => openLibrary(b => planSession(b, days.includes(today) ? today : days[0])), { cls: 'doux', ic: 'list' }), btn('Créer', () => editBubble(), { cls: 'doux', ic: 'plus' }),
-      store.data.bubbles.map(b => h('button', { type: 'button', class: 'btn', style: { background: `var(--${b.color})`, color: 'var(--on)' }, onclick: () => editBubble(b) }, b.name))),
     h('div', { class: 'nav-date' }, iconBtn('left', week ? 'Semaine précédente' : 'Jour précédent', () => go(week ? -7 : -1), 'nu'),
-      h('span', null, week ? `Semaine du ${Day.text(days[0])}` : Day.long(shown), h('small', { class: 'dim', style: { display: 'block', 'font-weight': 400 } }, planned ? `${done} sur ${planned} cette semaine` : 'Touche un trou pour caler une séance')),
+      h('span', null, week ? `Semaine du ${Day.text(days[0])}` : Day.long(shown), h('small', { class: 'dim', style: { display: 'block', 'font-weight': 400 } }, planned && !store.prefs.glisse ? 'Maintiens une séance pour la déplacer' : planned ? `${done} sur ${planned} cette semaine` : 'Touche un trou pour caler une séance')),
       iconBtn('right', week ? 'Semaine suivante' : 'Jour suivant', () => go(week ? 7 : 1), 'nu')),
     h('div', null, week && h('div', { class: 'semaine' }, h('span'), h('div', { class: 'tetes' }, days.map(d => h('button', { type: 'button', class: d === today ? 'auj' : '', 'aria-label': `Ouvrir ${Day.long(d)}`, onclick: () => { showDay(d); redraw(); } }, Day.letter(d), h('b', null, String(Number(d.slice(8)))))))), grid),
     !days.includes(today) && btn('Revenir à aujourd’hui', () => { shown = today; redraw(); }, { cls: 'doux' }));
 }
-/** Appui long, puis glisser pour changer l'heure. */
-function draggable(el, w, H, redraw) {
-  let timer, y0, start, held = false;
-  const label = el.querySelector('small');
-  const end = save => { clearTimeout(timer); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); el.removeEventListener('touchmove', block);
-    if (!held) return; held = false; el.classList.remove('leve'); el.moved = true; setTimeout(() => { el.moved = false; }, 60);
-    if (save && start !== w.start) { w.start = start; store.save(); toast(`Déplacée à ${clock(start)}.`); } else redraw(); };
-  const block = e => { if (held) e.preventDefault(); };
-  const move = e => { if (!held) { if (Math.abs(e.clientY - y0) > 8) end(false); return; } start = Math.min(1440 - Math.min(w.duration, 1425), Math.max(0, w.start + Math.round((e.clientY - y0) / H * 4) * 15)); el.style.top = `${start / 60 * H}px`; if (label) label.textContent = `${clock(start)} – ${clock(start + w.duration)}`; };
-  const up = () => end(true), cancel = () => end(false);
-  el.addEventListener('pointerdown', e => { if (e.button) return; y0 = e.clientY; start = w.start; addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', cancel); el.addEventListener('touchmove', block, { passive: false });
-    timer = setTimeout(() => { held = true; el.classList.add('leve'); navigator.vibrate?.(15); }, 380); });
+/** Appui long, puis glisser pour changer l'heure, et le jour en vue Semaine. À la souris, on glisse directement. */
+function draggable(el, w, from, H, redraw) {
+  let timer, frame, id = null, x, y, y0, top0, grid, cols, start, to, held = false, tag;
+  const long = Math.min(w.duration, 1425);
+  const place = () => {
+    const y1 = y - y0 + grid.scrollTop - top0;
+    start = Math.min(1440 - long, Math.max(0, Math.round((w.start + y1 / H * 60) / 15) * 15));
+    // Une séance déjà faite garde son jour.
+    const col = w.done.includes(from) ? null : cols.find(c => { const b = c.getBoundingClientRect(); return x >= b.left && x <= b.right; }), home = el.parentNode;
+    if (col) to = col.dataset.jour;
+    const target = cols.find(c => c.dataset.jour === to);
+    el.style.top = `${start / 60 * H}px`;
+    el.style.transform = target === home ? '' : `translateX(${target.getBoundingClientRect().left - home.getBoundingClientRect().left}px)`;
+    tag.textContent = `${cols.length > 1 ? Day.text(to, { weekday: 'short' }) + ' ' : ''}${clock(start)} – ${clock(start + long)}`;
+    tag.style.left = `${Math.min(innerWidth - 105, Math.max(105, x))}px`; tag.style.top = `${Math.max(50, y - 64)}px`;
+  };
+  // Près du bord, la grille défile toute seule.
+  const glide = () => {
+    const b = grid.getBoundingClientRect(), low = Math.min(b.bottom, document.querySelector('#onglets').getBoundingClientRect().top), up = Math.max(b.top, 0);
+    const step = Math.abs(y - y0) < 12 ? 0 : y > low - 45 ? Math.min(9, (y - low + 45) / 6) : y < up + 45 ? -Math.min(9, (up + 45 - y) / 6) : 0;
+    if (step) { grid.scrollTop += step; place(); }
+    frame = requestAnimationFrame(glide);
+  };
+  const lift = () => { clearTimeout(timer); held = true; grid = el.closest('.grille'); cols = [...grid.querySelectorAll('.colonne')]; top0 = grid.scrollTop; to = from; tag = h('div', { class: 'heure-bulle' }); document.body.append(tag); el.classList.add('leve'); navigator.vibrate?.(15); place(); glide(); };
+  const move = e => { if (e.pointerId !== id) return; x = e.clientX; y = e.clientY;
+    if (held) place(); else if (e.pointerType === 'mouse' ? Math.abs(y - y0) > 5 : Math.hypot(y - y0, x - el.x0) > 8) { if (e.pointerType === 'mouse') lift(); else end(false); } };
+  const up = e => { if (e.pointerId === id) end(true); }, cancel = e => { if (e.pointerId === id) end(false); };
+  async function end(save) {
+    clearTimeout(timer); cancelAnimationFrame(frame); id = null;
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel);
+    if (!held) return;
+    held = false; tag.remove(); el.moved = true; setTimeout(() => { el.moved = false; }, 60);
+    if (!save || (start === w.start && to === from)) return redraw();
+    store.pref('glisse', true);
+    let all = false;
+    if (w.weekly) {
+      await new Promise(done => setTimeout(done, 80));
+      const v = await ask(`${Day.long(to).replace(/^./, c => c.toUpperCase())} à ${clock(start)}`, [['fois', 'Seulement cette fois', 'fort'], ['tout', 'Toutes les semaines']], 'Cette séance se répète. Je la déplace…');
+      if (!v) return redraw();
+      all = v === 'tout';
+    }
+    store.moveWorkout(w, from, to, start, all);
+    const clash = store.busy(to).find(b => overlaps(b.start, b.end, start, start + long));
+    toast(clash ? `Déplacée à ${clock(start)}, en même temps que « ${commitmentTitle(clash.commitment)} ».` : `Déplacée ${to === from ? '' : Day.text(to, { weekday: 'long' }) + ' '}à ${clock(start)}.`);
+  }
+  // Posé d'avance : l'iPhone ignore ce blocage du défilement s'il arrive après le début du geste.
+  el.addEventListener('touchmove', e => { if (held) e.preventDefault(); }, { passive: false });
+  el.addEventListener('pointerdown', e => { if (e.button || id !== null) return; id = e.pointerId; x = el.x0 = e.clientX; y = y0 = e.clientY;
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
+    timer = setTimeout(lift, 380); });
   el.addEventListener('contextmenu', e => e.preventDefault());
 }

@@ -7,7 +7,7 @@ import { mealsView } from './repas.js';
 import { weightView } from './poids.js';
 import { profileView } from './profil.js';
 
-const TABS = [['accueil', 'Accueil', 'home', homeView], ['sport', 'Sport', 'sport', sportView], ['repas', 'Repas', 'repas', mealsView], ['poids', 'Poids', 'poids', weightView], ['profil', 'Profil', 'profil', profileView]];
+const TABS = [['accueil', 'Accueil', 'home', homeView], ['sport', 'Sport', 'sport', sportView], ['repas', 'Repas', 'repas', mealsView], ['poids', 'Progrès', 'poids', weightView], ['profil', 'Profil', 'profil', profileView]];
 const view = document.querySelector('#vue'), nav = document.querySelector('#onglets');
 const kept = sessionStorage.getItem('onglet');
 let tab = TABS.some(t => t[0] === kept) ? kept : 'accueil', day = Day.today;
@@ -23,6 +23,7 @@ function draw() {
 }
 function go(id) { document.activeElement?.blur(); tab = id; draw(); scrollTo(0, 0); }
 
+history.scrollRestoration = 'manual'; // on revient toujours en haut, là où s'affiche une séance à reprendre
 store.load();
 // Pendant la frappe, on ne redessine pas le champ sous les doigts.
 store.onChange(() => { if (!(view.contains(document.activeElement) && document.activeElement.matches('input'))) draw(); });

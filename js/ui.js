@@ -61,6 +61,13 @@ export function sheet(build, { cls = '', onCancel, onClose } = {}) {
   const api = {
     box, open: true,
     redraw() {
+      // Sur iPhone, redessiner fermerait l'horloge ou le calendrier ouvert : on attend que la personne ait fini.
+      const live = document.activeElement;
+      clearTimeout(api.wait);
+      if (box.contains(live) && live.matches('input[type=time],input[type=date]')) {
+        if (!live.late) { live.late = true; live.addEventListener('blur', () => { live.late = false; api.wait = setTimeout(() => api.open && api.redraw(), 250); }, { once: true }); }
+        return;
+      }
       const y = box.querySelector('.corps')?.scrollTop || 0, focus = box.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') || document.activeElement.textContent : null, x = [...box.querySelectorAll('.puces')].map(p => p.scrollLeft);
       const v = build(api);
       if (!api.open) return;
@@ -82,9 +89,10 @@ export function sheet(build, { cls = '', onCancel, onClose } = {}) {
 }
 /** Question courte avec quelques réponses. Rend la valeur choisie, ou null. */
 export const ask = (title, options, text) => new Promise(done => {
-  let value = null;
-  const box = h('dialog', { class: 'question', 'aria-label': title, onclose: () => { box.remove(); done(value); }, onclick: e => { if (e.target === box) box.close(); } },
-    h('div', { class: 'carte' }, h('h2', null, title), text && h('p', null, text), options.map(([v, label, cls]) => btn(label, () => { value = v; box.close(); }, { cls: 'plein ' + (cls || 'doux') })), btn('Annuler', () => box.close(), { cls: 'plein' })));
+  // On répond dès le toucher : certains navigateurs signalent la fermeture avec du retard.
+  const end = v => { if (box.open) box.close(); box.remove(); done(v); };
+  const box = h('dialog', { class: 'question', 'aria-label': title, onclose: () => end(null), onclick: e => { if (e.target === box) end(null); } },
+    h('div', { class: 'carte' }, h('h2', null, title), text && h('p', null, text), options.map(([v, label, cls]) => btn(label, () => end(v), { cls: 'plein ' + (cls || 'doux') })), btn('Annuler', () => end(null), { cls: 'plein' })));
   document.body.append(box); box.showModal();
 });
 export function toast(text) {
